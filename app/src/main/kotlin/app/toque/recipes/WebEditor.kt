@@ -1,10 +1,18 @@
 package app.toque.recipes
 
 import app.toque.ToqueApp
+import app.toque.core.mqtt.RobotStatus
 import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.Recipe
+import app.toque.core.recipes.RecipeFilter
+import app.toque.core.recipes.RecipeSource
+import app.toque.editeur.ActiveRecipeDto
+import app.toque.editeur.CatalogEntry
 import app.toque.editeur.EditorHost
+import app.toque.editeur.OpenRecipeResult
 import app.toque.editeur.RecipeEditorServer
+import app.toque.editeur.RobotStateDto
+import app.toque.ui.MainActivity
 import app.toque.ui.Ui
 import java.io.File
 import java.net.Inet4Address
@@ -82,5 +90,95 @@ object WebEditor {
         }
 
         override fun log(message: String) = app.log.write("editeur", message)
+
+        override fun searchCatalog(
+            query: String,
+            category: String,
+            favoritesOnly: Boolean,
+            source: String,
+            maxMinutes: Int,
+            limit: Int,
+        ): List<CatalogEntry> {
+            val filter = when (source.lowercase()) {
+                "user" -> RecipeFilter(
+                    category = category,
+                    favoritesOnly = favoritesOnly,
+                    maxMinutes = maxMinutes,
+                    idPrefix = Cookidoo.ID_PREFIX,
+                )
+                "lidl" -> RecipeFilter(
+                    category = category,
+                    favoritesOnly = favoritesOnly,
+                    maxMinutes = maxMinutes,
+                    excludePrefix = Cookidoo.ID_PREFIX,
+                )
+                else -> RecipeFilter(
+                    category = category,
+                    favoritesOnly = favoritesOnly,
+                    maxMinutes = maxMinutes,
+                )
+            }
+            return app.recipes.index.search(query, filter, limit).map { hit ->
+                val e = hit.entry
+                val src = if (e.id.startsWith(Cookidoo.ID_PREFIX) || e.source == RecipeSource.USER) "user" else "lidl"
+                CatalogEntry(
+                    id = e.id,
+                    title = e.title,
+                    category = e.category,
+                    tags = e.tags,
+                    totalMinutes = e.totalMinutes,
+                    favorite = e.favorite,
+                    source = src,
+                    rating = e.rating,
+                    ratingCount = e.ratingCount,
+                    machineSteps = e.machineSteps,
+                )
+            }
+        }
+
+        override fun catalogCategories(): List<String> = app.recipes.index.categories
+
+        override fun getCatalogRecipe(id: String): Recipe? = app.recipes.get(id)
+
+        override fun robotStatus(): RobotStateDto {
+            val s = app.machine.snapshot
+            val active = app.cooking?.let { (r, i) ->
+                val step = r.steps.getOrNull(i)
+                val stepText = step?.text?.ifBlank { step.machine?.summary ?: "" }.orEmpty()
+                val ar = RobotStatus.ActiveRecipe(r.title, i, r.steps.size, stepText)
+                ActiveRecipeDto(
+                    title = r.title,
+                    step = i + 1,
+                    totalSteps = r.steps.size,
+                    stepText = stepText,
+                    state = RobotStatus.recipeState(ar, s),
+                )
+            }
+            return RobotStateDto(
+                status = RobotStatus.status(s),
+                link = s.link.name.lowercase(),
+                program = if (s.busy) s.jobLabel.ifEmpty { "none" } else "none",
+                temperatureC = s.actualTempC,
+                targetTemperatureC = if (s.busy) s.targetTempC else 0,
+                speed = if (s.busy) s.speedLevel else 0,
+                weightG = s.weightG,
+                remainingSeconds = if (s.busy) ((s.remainingMs + 999) / 1000).toInt() else 0,
+                lidOpen = s.lidOpen,
+                bowlPresent = s.bowlDetected,
+                fault = if (s.hasFault) s.faultMessage.ifEmpty { s.faultCode } else "none",
+                activeRecipe = active,
+            )
+        }
+
+        override fun openRecipeOnRobot(id: String): OpenRecipeResult {
+            val clean = id.removePrefix(Cookidoo.ID_PREFIX)
+            val recipe = app.recipes.get(id)
+                ?: app.recipes.get(Cookidoo.ID_PREFIX + clean)
+                ?: return OpenRecipeResult(false, "not_found", "Recipe not found: $id")
+            val act = MainActivity.active
+                ?: return OpenRecipeResult(false, "ui_unavailable", "App UI is not active")
+            val (ok, msg) = act.openRecipeFromRemote(recipe)
+            return OpenRecipeResult(ok, if (ok) "ok" else "busy", msg)
+        }
     }
 }

@@ -53,6 +53,22 @@ interface EditorHost {
     /** Police de l'appli (« Poppins-Bold.ttf »…), null si absente. */
     fun font(name: String): ByteArray?
     fun log(message: String)
+
+    // --- Optional extensions used by the /mcp endpoint ---
+    fun searchCatalog(
+        query: String,
+        category: String = "",
+        favoritesOnly: Boolean = false,
+        source: String = "all",
+        maxMinutes: Int = 0,
+        limit: Int = 30,
+    ): List<CatalogEntry> = emptyList()
+
+    fun catalogCategories(): List<String> = emptyList()
+    fun getCatalogRecipe(id: String): Recipe? = null
+    fun robotStatus(): RobotStateDto? = null
+    fun openRecipeOnRobot(id: String): OpenRecipeResult =
+        OpenRecipeResult(false, "unsupported", "Opening recipes on screen is not supported by this host")
 }
 
 /**
@@ -348,6 +364,7 @@ internal fun Application.editorModule(store: RecipeStore, host: EditorHost) {
                 call.respondText(html.replace("src=\"editeur.js\"", "src=\"editeur.js?v=${java.net.URLEncoder.encode(host.version, "UTF-8")}\""), ContentType.Text.Html)
             }
         }
+        mcpRoutes(store, host, throttle, ::converted, ::publish)
         get("/{file}") { resource(call, call.parameters["file"].orEmpty()) }
         get("/fonts/{name}") {
             val name = call.parameters["name"].orEmpty()
