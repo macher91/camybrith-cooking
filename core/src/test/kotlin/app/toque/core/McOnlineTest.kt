@@ -158,6 +158,7 @@ class McOnlineTest {
         assertEquals("web", McOnline.headers("fr-FR")["device-type"])
         assertEquals("fr-FR", McOnline.languageFor("fr"))
         assertEquals("en-US", McOnline.languageFor("en"))
+        assertEquals("pl-PL", McOnline.languageFor("pl"))
         assertTrue(McOnline.listUrl(2).contains("/page/2/size/100?"))
         assertTrue(McOnline.listUrl(1).contains("MC2.0"))
     }
