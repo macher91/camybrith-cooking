@@ -43,6 +43,7 @@ class McpServerTest {
         override val dataDir: File get() = File(tmp.root, "ed")
         override val importDir: File? = null
         override val accessCode = "ABCD-EFGH"
+        override var mcpEnabled: Boolean = true
         override val dark = false
         override val version = "1.5.7-test"
         val catalog = linkedMapOf(
@@ -134,6 +135,38 @@ class McpServerTest {
         val text = result["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
         val obj = Json.parseToJsonElement(text).jsonObject
         return isError to obj
+    }
+
+    @Test fun disabledReturnsNotFound() = testApplication {
+        val host = FakeHost().apply { mcpEnabled = false }
+        val store = RecipeStore(host.dataDir).apply { load() }
+        application { editorModule(store, host) }
+
+        val noAuth = client.post("/mcp") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
+        }
+        assertEquals(HttpStatusCode.NotFound, noAuth.status)
+
+        val withAuth = client.post("/mcp") {
+            header(HttpHeaders.Authorization, "Bearer ABCD-EFGH")
+            contentType(ContentType.Application.Json)
+            setBody("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
+        }
+        assertEquals(HttpStatusCode.NotFound, withAuth.status)
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/mcp").status)
+        assertEquals(HttpStatusCode.NotFound, client.delete("/mcp") {
+            header(HttpHeaders.Authorization, "Bearer ABCD-EFGH")
+        }.status)
+
+        host.mcpEnabled = true
+        val enabled = client.post("/mcp") {
+            header(HttpHeaders.Authorization, "Bearer ABCD-EFGH")
+            contentType(ContentType.Application.Json)
+            setBody("""{"jsonrpc":"2.0","id":2,"method":"ping"}""")
+        }
+        assertEquals(HttpStatusCode.OK, enabled.status)
     }
 
     @Test fun authAndHandshake() = testApplication {

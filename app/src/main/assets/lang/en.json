@@ -740,5 +740,7 @@
   "Préchauffer d'abord ?": "Preheat first?",
   "Voulez-vous d'abord préchauffer votre bol ?": "Would you like to preheat your mixing bowl first?",
   "Oui, préchauffer": "Yes, please preheat",
-  "Non, sans préchauffer": "No, start without preheating"
+  "Non, sans préchauffer": "No, start without preheating",
+  "Activer le serveur MCP": "Enable MCP server",
+  "Serveur MCP : %s (même clé d'accès)": "MCP server: %s (same access key)"
 }

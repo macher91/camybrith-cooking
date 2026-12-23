@@ -68,6 +68,7 @@ object WebEditor {
         override val dataDir: File get() = File(app.filesDir, "editeur")
         override val importDir: File? get() = try { app.getExternalFilesDir("import") } catch (_: Exception) { null }
         override val accessCode: String get() = app.prefs.editorCode
+        override val mcpEnabled: Boolean get() = app.prefs.editorEnabled && app.prefs.mcpEnabled
         override val dark: Boolean get() = Ui.resolve(Ui.Theme.of(app.prefs.theme)) == Ui.Theme.DARK
         override val version: String
             get() = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }

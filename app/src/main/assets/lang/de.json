@@ -740,5 +740,7 @@
   "Préchauffer d'abord ?": "Erst vorheizen?",
   "Voulez-vous d'abord préchauffer votre bol ?": "Möchtest du deinen Mixbehälter erst vorheizen?",
   "Oui, préchauffer": "Ja, bitte vorheizen",
-  "Non, sans préchauffer": "Nein, ohne vorheizen starten"
+  "Non, sans préchauffer": "Nein, ohne vorheizen starten",
+  "Activer le serveur MCP": "MCP-Server aktivieren",
+  "Serveur MCP : %s (même clé d'accès)": "MCP-Server: %s (gleicher Zugangsschlüssel)"
 }

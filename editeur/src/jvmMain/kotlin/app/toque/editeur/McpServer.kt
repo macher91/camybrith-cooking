@@ -125,16 +125,28 @@ internal fun Route.mcpRoutes(
     }
 
     get("/mcp") {
+        if (!host.mcpEnabled) {
+            call.respond(HttpStatusCode.NotFound)
+            return@get
+        }
         call.response.header(HttpHeaders.Allow, "POST, DELETE")
         call.respond(HttpStatusCode.MethodNotAllowed)
     }
 
     delete("/mcp") {
+        if (!host.mcpEnabled) {
+            call.respond(HttpStatusCode.NotFound)
+            return@delete
+        }
         if (!authorize(call)) return@delete
         call.respond(HttpStatusCode.NoContent)
     }
 
     post("/mcp") {
+        if (!host.mcpEnabled) {
+            call.respond(HttpStatusCode.NotFound)
+            return@post
+        }
         if (!authorize(call)) return@post
         val body = call.receiveText()
         val req = try {

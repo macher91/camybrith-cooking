@@ -740,5 +740,7 @@
   "Préchauffer d'abord ?": "Czy najpierw nagrzać?",
   "Voulez-vous d'abord préchauffer votre bol ?": "Czy chcesz najpierw nagrzać misę?",
   "Oui, préchauffer": "Tak, nagrzej",
-  "Non, sans préchauffer": "Nie, bez nagrzewania"
+  "Non, sans préchauffer": "Nie, bez nagrzewania",
+  "Activer le serveur MCP": "Włącz serwer MCP",
+  "Serveur MCP : %s (même clé d'accès)": "Serwer MCP: %s (ten sam klucz dostępu)"
 }

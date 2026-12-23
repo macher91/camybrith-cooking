@@ -55,6 +55,9 @@ interface EditorHost {
     fun log(message: String)
 
     // --- Optional extensions used by the /mcp endpoint ---
+    /** Whether the /mcp endpoint is enabled (checked live per request; default false). */
+    val mcpEnabled: Boolean get() = false
+
     fun searchCatalog(
         query: String,
         category: String = "",
