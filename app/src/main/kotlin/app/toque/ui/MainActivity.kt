@@ -25,6 +25,7 @@ import app.toque.core.i18n.tr
 import app.toque.core.machine.EventType
 import app.toque.core.machine.JobKind
 import app.toque.core.machine.JobSpec
+import app.toque.core.machine.KneadGuard
 import app.toque.core.machine.MachineEvent
 import app.toque.core.machine.PauseReason
 import app.toque.core.machine.Programs
@@ -735,13 +736,13 @@ class MainActivity : Activity() {
         if (spec.kind == JobKind.KNEAD) {
             val res = app.kneadGuard.checkStart(spec.totalMs, System.currentTimeMillis())
             if (!res.allowed) {
-                app.log.write("securite", "pétrissage refusé : ${res.usedMs / 1000}s/${app.toque.core.machine.KneadGuard.MAX_KNEAD_MS / 1000}s, attente ${res.waitMs / 1000}s")
+                app.log.write("securite", "pétrissage refusé : ${res.usedMs / 1000}s/${KneadGuard.MAX_KNEAD_MS / 1000}s, attente ${res.waitMs / 1000}s")
                 val msg = if (res.availableMs >= 30_000L) {
                     tr(
                         "Protection thermique du moteur : %s de pétrissage utilisés sur %s.\n\n" +
                             "Vous pouvez pétrir jusqu'à %s maintenant, ou patienter %s pour %s.",
                         SafetyPolicy.formatDuration(res.usedMs),
-                        SafetyPolicy.formatDuration(app.toque.core.machine.KneadGuard.MAX_KNEAD_MS),
+                        SafetyPolicy.formatDuration(KneadGuard.MAX_KNEAD_MS),
                         SafetyPolicy.formatDuration(res.availableMs),
                         SafetyPolicy.formatDuration(res.waitMs),
                         SafetyPolicy.formatDuration(spec.totalMs),
@@ -750,7 +751,7 @@ class MainActivity : Activity() {
                     tr(
                         "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\n" +
                             "Laissez le moteur refroidir pendant %s avant de relancer.",
-                        SafetyPolicy.formatDuration(app.toque.core.machine.KneadGuard.MAX_KNEAD_MS),
+                        SafetyPolicy.formatDuration(KneadGuard.MAX_KNEAD_MS),
                         SafetyPolicy.formatDuration(res.waitMs),
                     )
                 }
