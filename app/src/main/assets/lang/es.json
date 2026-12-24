@@ -774,5 +774,10 @@
   "Riz complet": "Arroz integral",
   "Pâte levée": "Masa con levadura",
   "Yaourt nature": "Yogur natural",
-  "Yaourt ferme": "Yogur firme"
+  "Yaourt ferme": "Yogur firme",
+  "Refroidissement du moteur": "Enfriamiento del motor",
+  "Protection thermique du moteur : %s de pétrissage utilisés sur %s.\n\nVous pouvez pétrir jusqu'à %s maintenant, ou patienter %s pour %s.": "Protección térmica del motor: %s de amasado usados de %s.\n\nPuede amasar hasta %s ahora o esperar %s para %s.",
+  "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Protección térmica del motor: límite de %s de amasado alcanzado.\n\nDeje enfriar el motor durante %s antes de reiniciar.",
+  "Refroidissement : %s": "Enfriamiento: %s",
+  "moteur %s / %s": "motor %s / %s"
 }

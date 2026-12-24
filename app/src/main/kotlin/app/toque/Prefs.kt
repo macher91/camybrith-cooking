@@ -338,6 +338,19 @@ class Prefs(context: Context) {
             p.edit().putString("favoritePrograms", clean.joinToString(",")).commit()
         }
 
+    /** Compteur thermique logiciel du pétrissage (durée cumulée et horodatage). */
+    var kneadUsedMs: Long
+        get() = p.getLong("kneadUsedMs", 0L)
+        set(v) {
+            p.edit().putLong("kneadUsedMs", v).commit()
+        }
+
+    var kneadUpdatedMs: Long
+        get() = p.getLong("kneadUpdatedMs", 0L)
+        set(v) {
+            p.edit().putLong("kneadUpdatedMs", v).commit()
+        }
+
     companion object {
         const val MAX_FAVORITE_PROGRAMS = 3
         val DEFAULT_FAVORITE_PROGRAMS = listOf("knead", "steam", "toast")

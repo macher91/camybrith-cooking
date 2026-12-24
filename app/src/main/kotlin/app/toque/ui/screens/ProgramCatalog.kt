@@ -257,6 +257,21 @@ internal object ProgramCatalog {
         else -> tr("Fin vers %s", Ui.endClock(seconds))
     }
 
+    fun finishLine(a: MainActivity, entry: ProgramEntry, seconds: Int): Pair<String, Int> {
+        val base = finishText(entry, seconds)
+        if (entry.key != "knead") return base to Ui.TEXT2
+        val res = a.app.kneadGuard.checkStart(seconds * 1000L, System.currentTimeMillis())
+        return when {
+            !res.allowed -> tr("Refroidissement : %s", app.toque.core.machine.SafetyPolicy.formatDuration(res.waitMs)) to Ui.WARN
+            res.usedMs >= 15_000L -> (base + " · " + tr(
+                "moteur %s / %s",
+                app.toque.core.machine.SafetyPolicy.formatDuration(res.usedMs),
+                app.toque.core.machine.SafetyPolicy.formatDuration(app.toque.core.machine.KneadGuard.MAX_KNEAD_MS),
+            )) to Ui.TEXT2
+            else -> base to Ui.TEXT2
+        }
+    }
+
     fun starButton(c: Context, fav: Boolean, size: Int = 40, onClick: () -> Unit): Pair<FrameLayout, Icon> {
         val box = FrameLayout(c)
         val icon = Icon(c, if (fav) Icon.Kind.STAR_FILLED else Icon.Kind.STAR, if (fav) Ui.ACCENT else Ui.TEXT3)

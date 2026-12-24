@@ -774,5 +774,10 @@
   "Riz complet": "Ryż brązowy",
   "Pâte levée": "Ciasto drożdżowe",
   "Yaourt nature": "Jogurt naturalny",
-  "Yaourt ferme": "Jogurt gęsty"
+  "Yaourt ferme": "Jogurt gęsty",
+  "Refroidissement du moteur": "Chłodzenie silnika",
+  "Protection thermique du moteur : %s de pétrissage utilisés sur %s.\n\nVous pouvez pétrir jusqu'à %s maintenant, ou patienter %s pour %s.": "Ochrona termiczna silnika: wykorzystano %s z %s ugniatania.\n\nMożesz teraz ugniatać maksymalnie %s albo poczekać %s, aby uruchomić %s.",
+  "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Ochrona termiczna silnika: osiągnięto limit %s ugniatania.\n\nPozwól silnikowi ostygnąć przez %s przed kolejnym uruchomieniem.",
+  "Refroidissement : %s": "Chłodzenie: %s",
+  "moteur %s / %s": "silnik %s / %s"
 }
