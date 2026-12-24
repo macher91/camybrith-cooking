@@ -55,7 +55,7 @@ object Cookidoo {
         "fouet", "motylek", "motylka", "motylkiem", "motylku",
         "rühraufsatz", "schmetterling", "butterfly", "whisk", "mariposa",
     )
-    private val SPEED_PREFIX = Regex("^(?:vitesse|obr\\.?|obroty|stufe|speed|vel\\.?|velocidad)\\b(.*)$")
+    private val SPEED_PREFIX = Regex("^(?:vitesse|obroty|obr\\.?|stufe|speed|velocidad|vel\\.?)(?=\\s|:|\\d|$)(.*)$")
     private val PULSES_SUFFIX = Regex("^(.+?)\\s*(?:fois|razy|raz|mal|times|veces)$")
     private val NOBR_UPPER = Regex("<NOBR>(.*?)</NOBR>", RegexOption.DOT_MATCHES_ALL)
     private val NOBR_WEIGH = Regex(
@@ -63,9 +63,9 @@ object Cookidoo {
         RegexOption.IGNORE_CASE,
     )
     private val INLINE_SETTING = Regex(
-        "\\b(?:\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?\\s*(?:h|godz\\.?|std\\.?|hr?|min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)\\s*){1,2}" +
+        "\\b(?:\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?\\s*(?:godz\\.?|std\\.?|min\\.?|sec\\.?|sek\\.?|seg\\.?|hr?|s\\.?)\\s*){1,2}" +
             "(?:/\\s*(?:varoma|\\d+(?:[.,]\\d+)?\\s*°\\s*c|sens inverse|obroty wsteczne|obr\\.?\\s*wsteczne|wstecz|linkslauf|reverse|giro inverso|$REVERSE|" +
-            "(?:vitesse|obr\\.?|obroty|stufe|speed|vel\\.?|velocidad)\\s*(?:\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?|$SPOON|mijot\\w*|łyżk\\w*|lyzk\\w*|sanft\\w*|soft|spoon|cuchara)))+",
+            "(?:vitesse|obroty|obr\\.?|stufe|speed|velocidad|vel\\.?)\\s*(?:\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?|$SPOON|mijot\\w*|łyżk\\w*|lyzk\\w*|sanft\\w*|soft|spoon|cuchara)))+",
         RegexOption.IGNORE_CASE,
     )
 
@@ -100,9 +100,13 @@ object Cookidoo {
                 val qObj = (i["quantity"] as? Map<*, *>)?.obj()
                 val qty = when {
                     qObj == null -> ""
-                    qObj["value"] != null -> formatQty(qObj.double("value"))
-                    qObj["from"] != null && qObj["to"] != null -> "${formatQty(qObj.double("from"))}-${formatQty(qObj.double("to"))}"
-                    qObj["from"] != null -> formatQty(qObj.double("from"))
+                    qObj["value"] != null -> qObj.double("value")?.let { formatQty(it) }.orEmpty()
+                    qObj["from"] != null && qObj["to"] != null -> {
+                        val f = qObj.double("from")
+                        val t = qObj.double("to")
+                        if (f != null && t != null) "${formatQty(f)}-${formatQty(t)}" else ""
+                    }
+                    qObj["from"] != null -> qObj.double("from")?.let { formatQty(it) }.orEmpty()
                     else -> ""
                 }
                 val unit = clean(i.str("unitNotation").orEmpty())
@@ -220,7 +224,7 @@ object Cookidoo {
         val servings = when (yieldVal) {
             is Number -> yieldVal.toInt()
             is String -> servings(yieldVal)
-            is Map<*, *> -> yieldVal.obj().int("value")
+            is Map<*, *> -> yieldVal.obj().int("value") ?: 0
             else -> 0
         }
         val hints = when (val h = content["hints"]) {
@@ -692,7 +696,7 @@ object Cookidoo {
     /** « 15-30 sec », « 1 min 30 sec », « 25-30 min », « 1 h 30 min », « 0.5 sec », « 15 sek. », « 1 godz. 20 min ». */
     fun duration(s: String): IntRange? {
         val t = s.lowercase().replace(',', '.').trim()
-        val m = Regex("^(?:(\\d+(?:\\.\\d+)?)\\s*-\\s*)?(\\d+(?:\\.\\d+)?)\\s*(godz\\.?|std\\.?|hr?|min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)\\b(?:\\s*(\\d+)\\s*(min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)\\b)?").find(t) ?: return null
+        val m = Regex("^(?:(\\d+(?:\\.\\d+)?)\\s*-\\s*)?(\\d+(?:\\.\\d+)?)\\s*(godz\\.?|std\\.?|min\\.?|sec\\.?|sek\\.?|seg\\.?|hr?|s\\.?)(?=\\s|$)(?:\\s*(\\d+)\\s*(min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)(?=\\s|$))?$").find(t) ?: return null
         fun unit(u: String) = when {
             u.startsWith("h") || u.startsWith("godz") || u.startsWith("std") -> 3600.0
             u.startsWith("min") -> 60.0

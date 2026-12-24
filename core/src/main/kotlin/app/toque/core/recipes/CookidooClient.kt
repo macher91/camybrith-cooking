@@ -255,7 +255,7 @@ class CookidooClient(
             val json = (requestJson(url, accept = accept) as? Map<*, *>)?.obj() ?: break
             val pageObj = (json["page"] as? Map<*, *>)?.obj()
             if (pageObj != null) {
-                totalPages = pageObj.int("totalPages").coerceAtLeast(1)
+                totalPages = (pageObj.int("totalPages") ?: 1).coerceAtLeast(1)
             }
             out += parseCollections(json, listKey)
             page++
@@ -446,7 +446,7 @@ class CookidooClient(
                 ?: throw CookidooException(tr("Réponse d'authentification invalide"), authError = true)
             val access = obj.str("access_token").orEmpty()
             val refresh = obj.str("refresh_token").orEmpty().ifBlank { fallbackRefresh }
-            val expiresIn = obj.int("expires_in").takeIf { it > 0 } ?: 43200
+            val expiresIn = obj.int("expires_in")?.takeIf { it > 0 } ?: 43200
             if (access.isBlank()) throw CookidooException(tr("Réponse d'authentification invalide"), authError = true)
             return CookidooTokens(access, refresh, System.currentTimeMillis() + expiresIn * 1000L)
         } finally {
@@ -561,7 +561,7 @@ class CookidooClient(
                 val id = o.str("id").orEmpty()
                 val title = Cookidoo.clean(o.str("title") ?: o.str("name").orEmpty())
                 if (id.isEmpty() || title.isEmpty()) continue
-                val totalSeconds = o.int("totalTime").takeIf { it > 0 }
+                val totalSeconds = o.int("totalTime")?.takeIf { it > 0 }
                     ?: o["times"].list().firstOrNull { it.obj().str("type") == "totalTime" }
                         ?.let { (it.obj()["quantity"] as? Map<*, *>)?.obj()?.int("value") }
                     ?: 0
@@ -570,7 +570,7 @@ class CookidooClient(
                 val full = Cookidoo.imageUrlFromAssets(assets, thumbnail = false)
                 hits += CookidooHit(id, title, totalSeconds, thumb, full)
             }
-            val total = m.int("total").takeIf { it > 0 } ?: hits.size
+            val total = m.int("total")?.takeIf { it > 0 } ?: hits.size
             return CookidooSearchPage(hits, total)
         }
 
