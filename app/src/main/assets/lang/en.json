@@ -800,5 +800,7 @@
   "Protection thermique du moteur : %s de pétrissage utilisés sur %s.\n\nVous pouvez pétrir jusqu'à %s maintenant, ou patienter %s pour %s.": "Motor thermal protection: %s of kneading used out of %s.\n\nYou can knead up to %s now, or wait %s for %s.",
   "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Motor thermal protection: %s kneading limit reached.\n\nLet the motor cool down for %s before restarting.",
   "Refroidissement : %s": "Cooldown: %s",
-  "moteur %s / %s": "motor %s / %s"
+  "moteur %s / %s": "motor %s / %s",
+  "Activer le serveur MCP": "Enable MCP server",
+  "Serveur MCP : %s (même clé d'accès)": "MCP server: %s (same access key)"
 }

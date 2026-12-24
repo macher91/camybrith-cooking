@@ -32,6 +32,7 @@ import app.toque.core.machine.Programs
 import app.toque.core.machine.SafetyPolicy
 import app.toque.core.machine.Snapshot
 import app.toque.core.machine.Verdict
+import app.toque.core.recipes.Recipe
 import app.toque.core.ring.RingColour
 import app.toque.recipes.LidlSync
 import app.toque.recipes.SyncService
@@ -40,12 +41,15 @@ import app.toque.ui.screens.CookScreen
 import app.toque.ui.screens.HomeScreen
 import app.toque.ui.screens.ManualScreen
 import app.toque.ui.screens.ProgramsScreen
+import app.toque.ui.screens.RecipeScreen
 import app.toque.ui.screens.RecipesScreen
 import app.toque.ui.screens.ScaleScreen
 import app.toque.ui.screens.SettingsScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Écran d'accueil du robot (lanceur) : une seule activité, des écrans empilés. */
 class MainActivity : Activity() {
@@ -174,6 +178,7 @@ class MainActivity : Activity() {
             preparing = true
             return
         }
+        active = this
         val dm = resources.displayMetrics
         Ui.init(dm.widthPixels, dm.heightPixels)
         Ui.loadFonts(this)
@@ -370,6 +375,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         if (preparing) { super.onResume(); return }
         super.onResume()
+        active = this
         immersive()
         prefs.returnBubble = false
         ReturnBubble.stop(this)
@@ -396,6 +402,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (active === this) active = null
         if (preparing) { super.onDestroy(); return }
         unsubscribe?.invoke(); unsubscribe = null
         unsubscribeEvents?.invoke(); unsubscribeEvents = null
@@ -887,7 +894,34 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    fun openRecipeFromRemote(recipe: Recipe): Pair<Boolean, String> {
+        var result = false to "Timed out waiting for UI"
+        val latch = CountDownLatch(1)
+        runOnUiThread {
+            result = try {
+                when {
+                    preparing || isFinishing || isDestroyed -> false to "UI is not ready"
+                    snapshot.busy || snapshot.turboActive || stack.lastOrNull() is CookScreen ->
+                        false to "Robot is currently cooking or paused"
+                    else -> {
+                        wakeScreen("mcp")
+                        push(RecipeScreen(this, recipe))
+                        true to "Opened '${recipe.title}' on robot screen"
+                    }
+                }
+            } catch (e: Throwable) {
+                false to (e.message ?: e.javaClass.simpleName)
+            }
+            latch.countDown()
+        }
+        latch.await(3, TimeUnit.SECONDS)
+        return result
+    }
+
     companion object {
+        @Volatile var active: MainActivity? = null
+            private set
+
         /** Partie à rouvrir après une reconstruction (langue, thème). */
         private var reopenSection: Section? = null
 

@@ -280,7 +280,9 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) })
         val editorText = Ui.text(c, "", 17f, Ui.TEXT).apply { setLineSpacing(0f, 1.2f) }
         val editorKey = Ui.text(c, "", 34f, Ui.ACCENT).apply { typeface = android.graphics.Typeface.MONOSPACE; letterSpacing = 0.08f }
+        val editorMcp = Ui.text(c, "", 14f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f); visibility = View.GONE }
         val editorQr = android.widget.ImageView(c).apply { visibility = View.GONE }
+        lateinit var mcpToggle: LinearLayout
         fun paintEditor() {
             val urls = if (a.prefs.editorEnabled && WebEditor.running && WebEditor.error.isEmpty()) WebEditor.addresses() else emptyList()
             editorText.text = when {
@@ -292,6 +294,10 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             }
             editorKey.text = if (urls.isNotEmpty()) a.prefs.editorCode else ""
             editorKey.visibility = if (urls.isNotEmpty()) View.VISIBLE else View.GONE
+            mcpToggle.isEnabled = a.prefs.editorEnabled
+            val mcpUrl = if (a.prefs.editorEnabled && a.prefs.mcpEnabled && urls.isNotEmpty()) urls.first() + "/mcp" else ""
+            editorMcp.text = if (mcpUrl.isNotEmpty()) tr("Serveur MCP : %s (même clé d'accès)", mcpUrl) else ""
+            editorMcp.visibility = if (mcpUrl.isNotEmpty()) View.VISIBLE else View.GONE
             // Le QR code ouvre la page et porte la clé après « # » : elle ne part pas dans l'adresse.
             val qr = urls.firstOrNull()?.let { Qr.bitmap(it + "/#k=" + a.prefs.editorCode, Ui.u(220)) }
             editorQr.setImageBitmap(qr)
@@ -303,6 +309,12 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             paintEditor()
             WebEditor.apply(a.app) { refresh() }
         }, Ui.lp(t = 10))
+        mcpToggle = toggle(tr("Activer le serveur MCP"), a.prefs.mcpEnabled) {
+            a.prefs.mcpEnabled = it
+            a.app.log.write("editeur", if (it) "MCP activé" else "MCP désactivé")
+            paintEditor()
+        }
+        editor.addView(mcpToggle, Ui.lp(t = 10))
         paintEditor()
         val editorRow = Ui.horizontal(c)
         editorRow.addView(editorQr, LinearLayout.LayoutParams(Ui.u(220), Ui.u(220)).apply { rightMargin = Ui.u(20) })
@@ -310,6 +322,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         editorInfo.addView(editorText)
         editorInfo.addView(Ui.text(c, tr("Clé d'accès"), 13f, Ui.TEXT3), Ui.lp(t = 12))
         editorInfo.addView(editorKey)
+        editorInfo.addView(editorMcp, Ui.lp(t = 8))
         editorRow.addView(editorInfo, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
         editor.addView(editorRow, Ui.lp(t = 10))
         editor.addView(Ui.button(c, tr("Nouvelle clé"), Ui.Style.SECONDARY, Icon.Kind.SYNC, height = 52) {
@@ -388,7 +401,15 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun toggle(label: String, initial: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
-        val row = Ui.horizontal(c)
+        val row = object : LinearLayout(c) {
+            override fun setEnabled(enabled: Boolean) {
+                super.setEnabled(enabled)
+                alpha = if (enabled) 1f else 0.45f
+                for (i in 0 until childCount) getChildAt(i).isEnabled = enabled
+            }
+        }
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setGravity(Gravity.CENTER_VERTICAL)
         row.addView(Ui.text(c, label, 17f, Ui.TEXT).apply { setLineSpacing(0f, 1.1f) }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(14) })
         var state = initial
         val track = FrameLayout(c)
@@ -403,7 +424,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         }
         paint()
         track.isClickable = true
-        track.tap { state = !state; paint(); onChange(state) }
+        track.tap { if (!row.isEnabled) return@tap; state = !state; paint(); onChange(state) }
         row.addView(track, LinearLayout.LayoutParams(Ui.u(56), Ui.u(34)))
         return row
     }

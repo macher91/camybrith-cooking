@@ -217,6 +217,13 @@ class Prefs(context: Context) {
             p.edit().putBoolean("editorEnabled", v).commit()
         }
 
+    /** Serveur MCP (/mcp, même clé d'accès que l'éditeur web) : désactivé par défaut. */
+    var mcpEnabled: Boolean
+        get() = p.getBoolean("mcpEnabled", false)
+        set(v) {
+            p.edit().putBoolean("mcpEnabled", v).commit()
+        }
+
     /** Clé à saisir dans la page de l'éditeur (ou portée par le QR code) ; tirée au hasard à la première lecture. */
     var editorCode: String
         get() = p.getString("editorCode", null)?.takeIf { it.isNotEmpty() && !app.toque.editeur.AccessCode.isLegacy(it) } ?: newEditorCode()
