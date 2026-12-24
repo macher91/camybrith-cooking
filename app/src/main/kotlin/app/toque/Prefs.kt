@@ -367,6 +367,47 @@ class Prefs(context: Context) {
             p.edit().putLong("kneadUpdatedMs", v).commit()
         }
 
+    // ------------------------------------------------------------------ Cookidoo (OAuth2 tokens only, never password)
+    var cookidooEmail: String
+        get() = p.getString("cookidooEmail", "") ?: ""
+        set(v) { p.edit().putString("cookidooEmail", v).commit() }
+
+    var cookidooRegion: String
+        get() = p.getString("cookidooRegion", "") ?: ""
+        set(v) { p.edit().putString("cookidooRegion", v).commit() }
+
+    var cookidooAccessToken: String
+        get() = p.getString("cookidooAccessToken", "") ?: ""
+        set(v) { p.edit().putString("cookidooAccessToken", v).commit() }
+
+    var cookidooRefreshToken: String
+        get() = p.getString("cookidooRefreshToken", "") ?: ""
+        set(v) { p.edit().putString("cookidooRefreshToken", v).commit() }
+
+    var cookidooExpiresAtMs: Long
+        get() = p.getLong("cookidooExpiresAtMs", 0L)
+        set(v) { p.edit().putLong("cookidooExpiresAtMs", v).commit() }
+
+    var cookidooUser: String
+        get() = p.getString("cookidooUser", "") ?: ""
+        set(v) { p.edit().putString("cookidooUser", v).commit() }
+
+    var cookidooLastSync: String
+        get() = p.getString("cookidooLastSync", "") ?: ""
+        set(v) { p.edit().putString("cookidooLastSync", v).commit() }
+
+    val cookidooLoggedIn: Boolean
+        get() = cookidooRefreshToken.isNotBlank() || cookidooAccessToken.isNotBlank()
+
+    fun clearCookidooAuth() {
+        p.edit()
+            .remove("cookidooAccessToken")
+            .remove("cookidooRefreshToken")
+            .remove("cookidooExpiresAtMs")
+            .remove("cookidooUser")
+            .commit()
+    }
+
     companion object {
         const val MAX_FAVORITE_PROGRAMS = 3
         const val MAX_RECENT_PROGRAMS = 12

@@ -23,6 +23,8 @@ import app.toque.core.machine.RootShell
 import app.toque.core.machine.Snapshot
 import app.toque.core.time.ZoneLookup
 import app.toque.core.update.Release
+import app.toque.core.recipes.CookidooRegion
+import app.toque.recipes.CookidooSync
 import app.toque.recipes.FileImport
 import app.toque.recipes.LidlSync
 import app.toque.recipes.OnlineSync
@@ -273,6 +275,87 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                 }
             }.start()
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 10))
+
+        // ---- Cookidoo
+        val cookidoo = section("Cookidoo", Icon.Kind.BOOK)
+        val cSync = CookidooSync(a.prefs, a.app.recipes, a.app.log)
+        cookidoo.addView(Ui.text(c, tr("Connectez votre compte Cookidoo pour rechercher, importer et synchroniser vos collections, vos recettes créées et Ma semaine (conversion automatique pour le Monsieur Cuisine Smart)."),
+            15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) })
+        val regions = CookidooRegion.values().map { it.code to it.label }
+        var selectedRegion = a.prefs.cookidooRegion.ifBlank { CookidooRegion.defaultForLanguage(I18n.code).code }
+        val cookidooStatus = Ui.text(c, "", 15.5f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }
+        val cookidooBody = Ui.vertical(c)
+        cookidoo.addView(cookidooStatus, Ui.lp(t = 10))
+        cookidoo.addView(cookidooBody, Ui.lp(t = 10))
+        fun renderCookidoo() {
+            cookidooBody.removeAllViews()
+            if (!a.prefs.cookidooLoggedIn) {
+                cookidooStatus.text = tr("Non connecté à Cookidoo")
+                cookidooBody.addView(dropdown(regions, selectedRegion) { code ->
+                    selectedRegion = code
+                }, Ui.lp(Ui.MATCH, Ui.u(54), b = 10))
+                val emailField = field(a.prefs.cookidooEmail, tr("E-mail Cookidoo")).apply {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                }
+                val passField = field("", tr("Mot de passe Cookidoo")).apply {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+                cookidooBody.addView(emailField, Ui.lp(Ui.MATCH, Ui.u(56), b = 10))
+                cookidooBody.addView(passField, Ui.lp(Ui.MATCH, Ui.u(56), b = 10))
+                cookidooBody.addView(Ui.button(c, tr("Se connecter"), Ui.Style.PRIMARY, Icon.Kind.CHECK, height = 54) {
+                    val em = emailField.text.toString().trim()
+                    val pw = passField.text.toString()
+                    if (em.isEmpty() || pw.isEmpty()) {
+                        a.toast(tr("Saisissez votre e-mail et votre mot de passe"), Ui.WARN)
+                        return@button
+                    }
+                    cookidooStatus.text = tr("Connexion à Cookidoo…")
+                    Thread {
+                        try {
+                            val name = cSync.login(em, pw, selectedRegion)
+                            view.post {
+                                passField.setText("")
+                                a.toast(tr("Connecté à Cookidoo : %s", name), Ui.OK)
+                                renderCookidoo()
+                            }
+                        } catch (e: Exception) {
+                            view.post {
+                                cookidooStatus.text = e.message ?: tr("Erreur Cookidoo")
+                                a.toast(cookidooStatus.text.toString(), Ui.WARN)
+                            }
+                        }
+                    }.start()
+                }, Ui.lp(Ui.WRAP, Ui.WRAP))
+            } else {
+                val account = a.prefs.cookidooUser.ifBlank { a.prefs.cookidooEmail }
+                val regLabel = CookidooRegion.of(a.prefs.cookidooRegion)?.label ?: a.prefs.cookidooRegion
+                val last = a.prefs.cookidooLastSync
+                cookidooStatus.text = buildString {
+                    append(tr("Connecté : %s (%s)", account, regLabel))
+                    if (last.isNotBlank()) append("\n").append(last)
+                }
+                val actions = Ui.horizontal(c)
+                actions.addView(Ui.button(c, tr("Synchroniser Cookidoo"), Ui.Style.PRIMARY, Icon.Kind.SYNC, height = 54) {
+                    cookidooStatus.text = tr("Synchronisation Cookidoo…")
+                    Thread {
+                        val r = cSync.syncAccount { msg -> view.post { cookidooStatus.text = msg } }
+                        view.post {
+                            a.toast(r.message, if (r.ok) Ui.OK else Ui.WARN)
+                            renderCookidoo()
+                        }
+                    }.start()
+                }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
+                actions.addView(Ui.button(c, tr("Rechercher sur Cookidoo"), Ui.Style.SECONDARY, Icon.Kind.SEARCH, height = 54) {
+                    a.push(CookidooSearchScreen(a))
+                }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
+                actions.addView(Ui.button(c, tr("Déconnexion"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 54) {
+                    a.prefs.clearCookidooAuth()
+                    renderCookidoo()
+                })
+                cookidooBody.addView(actions)
+            }
+        }
+        renderCookidoo()
 
         // ---- Éditeur de recettes web
         val editor = section(tr("Éditeur de recettes"), Icon.Kind.BOOK)
