@@ -18,8 +18,8 @@ android {
         // Version prudente (tout interprété, -Pprudent=true) : numéro au-dessus de la rapide, pour
         // pouvoir l'installer par-dessus en cas d'anomalie du compilateur.
         val prudent = (project.findProperty("prudent") as String?) == "true"
-        versionCode = if (prudent) 80 else 79
-        versionName = if (prudent) "1.5.5-prudente" else "1.5.5-rapide"
+        versionCode = if (prudent) 120 else 119
+        versionName = if (prudent) "1.5.25-prudente" else "1.5.25-rapide"
         manifestPlaceholders["safeMode"] = prudent.toString()
     }
 
