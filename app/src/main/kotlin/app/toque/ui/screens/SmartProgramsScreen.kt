@@ -179,8 +179,7 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun start(it: Item) {
-        val factory = it.entry.presets.getOrNull(it.presetIndex)?.make ?: it.entry.make
-        a.startJob(factory(it.seconds * 1000L, it.celsius))
+        ProgramCatalog.start(a, it.entry, it.seconds, it.celsius, it.presetIndex)
     }
 
     private fun refreshStars() {

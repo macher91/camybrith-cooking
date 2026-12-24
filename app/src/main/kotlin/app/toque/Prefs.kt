@@ -338,6 +338,22 @@ class Prefs(context: Context) {
             p.edit().putString("favoritePrograms", clean.joinToString(",")).commit()
         }
 
+    /** Clés des derniers programmes lancés (du plus récent au plus ancien). */
+    var recentPrograms: List<String>
+        get() {
+            val raw = p.getString("recentPrograms", "") ?: ""
+            return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_RECENT_PROGRAMS)
+        }
+        set(v) {
+            val clean = v.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_RECENT_PROGRAMS)
+            p.edit().putString("recentPrograms", clean.joinToString(",")).commit()
+        }
+
+    fun recordRecentProgram(key: String) {
+        if (key.isBlank()) return
+        recentPrograms = (listOf(key) + recentPrograms.filter { it != key }).take(MAX_RECENT_PROGRAMS)
+    }
+
     /** Compteur thermique logiciel du pétrissage (durée cumulée et horodatage). */
     var kneadUsedMs: Long
         get() = p.getLong("kneadUsedMs", 0L)
@@ -353,6 +369,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val MAX_FAVORITE_PROGRAMS = 3
+        const val MAX_RECENT_PROGRAMS = 12
         val DEFAULT_FAVORITE_PROGRAMS = listOf("knead", "steam", "toast")
 
         fun isR818Board(): Boolean = try {

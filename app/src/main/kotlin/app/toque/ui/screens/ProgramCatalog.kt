@@ -210,14 +210,37 @@ internal object ProgramCatalog {
         else -> Triple(emptyList(), 0, false)
     }
 
-    /** Programmes favoris dans l'ordre enregistré (filtrés selon le modèle de robot). */
-    fun favorites(prefs: Prefs): List<ProgramEntry> {
-        val byKey = all().associateBy { it.key }
-        val chosen = prefs.favoritePrograms.mapNotNull { byKey[it] }
-        return if (!SmartProgram.available && chosen.isEmpty() && prefs.favoritePrograms.isNotEmpty()) {
-            all().take(Prefs.MAX_FAVORITE_PROGRAMS)
-        } else {
-            chosen.take(Prefs.MAX_FAVORITE_PROGRAMS)
+    /**
+     * Cartes affichées sur l'écran principal Programmes (3 maximum) :
+     * d'abord les favoris épinglés, puis les derniers programmes utilisés dans les places restantes.
+     * Chaque paire associe le programme et vrai s'il est épinglé en favori.
+     */
+    fun homeCards(prefs: Prefs): List<Pair<ProgramEntry, Boolean>> {
+        val catalog = all()
+        val byKey = catalog.associateBy { it.key }
+        val result = ArrayList<Pair<ProgramEntry, Boolean>>(Prefs.MAX_FAVORITE_PROGRAMS)
+        val seen = HashSet<String>()
+        for (k in prefs.favoritePrograms) {
+            val e = byKey[k] ?: continue
+            if (seen.add(e.key)) result += e to true
+            if (result.size >= Prefs.MAX_FAVORITE_PROGRAMS) return result
+        }
+        for (k in prefs.recentPrograms) {
+            val e = byKey[k] ?: continue
+            if (seen.add(e.key)) result += e to false
+            if (result.size >= Prefs.MAX_FAVORITE_PROGRAMS) return result
+        }
+        if (!SmartProgram.available && result.isEmpty()) {
+            return catalog.take(Prefs.MAX_FAVORITE_PROGRAMS).map { it to false }
+        }
+        return result
+    }
+
+    /** Lance le programme choisi et le note dans l'historique récent si la machine l'accepte. */
+    fun start(a: MainActivity, entry: ProgramEntry, seconds: Int, celsius: Int, presetIndex: Int) {
+        val factory = entry.presets.getOrNull(presetIndex)?.make ?: entry.make
+        a.startJob(factory(seconds * 1000L, celsius)) { v ->
+            if (v.ok) a.prefs.recordRecentProgram(entry.key)
         }
     }
 

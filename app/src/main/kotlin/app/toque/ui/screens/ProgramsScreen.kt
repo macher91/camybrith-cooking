@@ -23,7 +23,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
     override val title = tr("Programmes")
     override val section = Section.PROGRAMS
 
-    private class CardState(val entry: ProgramEntry) {
+    private class CardState(val entry: ProgramEntry, val isFavorite: Boolean) {
         var seconds = entry.defaultS
         var celsius = entry.defaultC
         var presetIndex = entry.defaultPreset
@@ -40,7 +40,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
     private var water: ProgressLine? = null
     private var waterText: TextView? = null
     private var items: List<CardState> = emptyList()
-    private var currentKeys: List<String> = emptyList()
+    private var currentKeys: List<Pair<String, Boolean>> = emptyList()
     private var selected = 0
 
     override fun build(): View {
@@ -69,9 +69,9 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun rebuildCards() {
-        val favs = ProgramCatalog.favorites(a.prefs)
-        currentKeys = favs.map { it.key }
-        items = favs.map { CardState(it) }
+        val cards = ProgramCatalog.homeCards(a.prefs)
+        currentKeys = cards.map { it.first.key to it.second }
+        items = cards.map { CardState(it.first, it.second) }
         selected = if (items.isEmpty()) 0 else selected.coerceIn(0, items.lastIndex)
         water = null
         waterText = null
@@ -107,6 +107,12 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
 
             val head = Ui.horizontal(c)
             head.addView(Ui.badge(c, e.icon, Ui.ACCENT, Ui.ACCENT_SOFT, 48))
+            if (!item.isFavorite && SmartProgram.available) {
+                head.addView(
+                    Ui.chip(c, tr("Récent"), null, Ui.TEXT2, Ui.SURFACE2, size = 12.5f),
+                    Ui.lp(Ui.WRAP, Ui.WRAP, l = 8),
+                )
+            }
             head.addView(Ui.spacer(c, weight = 1f), LinearLayout.LayoutParams(0, 1, 1f))
             if (e.measuringCup) {
                 head.addView(
@@ -117,7 +123,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
                 )
             }
             if (SmartProgram.available) {
-                val (starBox, _) = ProgramCatalog.starButton(c, fav = true, size = 40) {
+                val (starBox, _) = ProgramCatalog.starButton(c, fav = item.isFavorite, size = 40) {
                     if (ProgramCatalog.toggleFavorite(a, e.key)) rebuildCards()
                 }
                 head.addView(starBox, LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)))
@@ -177,8 +183,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
             }
             item.start = Ui.button(c, tr("Démarrer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 56, textSize = 19f) {
                 selected = i
-                val factory = e.presets.getOrNull(item.presetIndex)?.make ?: e.make
-                a.startJob(factory(item.seconds * 1000L, item.celsius))
+                ProgramCatalog.start(a, item.entry, item.seconds, item.celsius, item.presetIndex)
             }
             card.addView(item.start, Ui.lp(t = 12))
             card.isClickable = true
@@ -240,7 +245,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
     }
 
     override fun onShow() {
-        val latestKeys = ProgramCatalog.favorites(a.prefs).map { it.key }
+        val latestKeys = ProgramCatalog.homeCards(a.prefs).map { it.first.key to it.second }
         if (latestKeys != currentKeys) rebuildCards() else refreshEnds()
         view.removeCallbacks(clockTick)
         view.postDelayed(clockTick, 15_000)
@@ -274,8 +279,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
         if (items.isEmpty()) return false
         if (!a.snapshot.busy) {
             val item = items[selected]
-            val factory = item.entry.presets.getOrNull(item.presetIndex)?.make ?: item.entry.make
-            a.startJob(factory(item.seconds * 1000L, item.celsius))
+            ProgramCatalog.start(a, item.entry, item.seconds, item.celsius, item.presetIndex)
         }
         return true
     }

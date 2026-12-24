@@ -781,5 +781,6 @@
   "Refroidissement : %s": "Cooldown: %s",
   "moteur %s / %s": "motor %s / %s",
   "Gobelet doseur en place": "Insert measuring cup in lid",
-  "Modèle simulé": "Simulated model"
+  "Modèle simulé": "Simulated model",
+  "Récent": "Recent"
 }
