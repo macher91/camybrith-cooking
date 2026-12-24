@@ -58,7 +58,6 @@
   "Autre": "Otro",
   "Autre erreur de la base": "Otro error de la base",
   "Autre source : les recettes déjà présentes dans l'appli d'origine du robot (remplacent celles du site).": "Otra fuente: las recetas que ya están en la app original del robot (sustituyen a las del sitio web).",
-  "Autres programmes": "Más programas",
   "Avec le fouet, vitesse %d maximum": "Con las varillas, velocidad %d como máximo",
   "Avis": "Opiniones",
   "Avis indisponibles (pas de connexion ?)": "Opiniones no disponibles (¿sin conexión?)",
@@ -741,5 +740,12 @@
   "Voulez-vous d'abord préchauffer votre bol ?": "¿Deseas precalentar primero el vaso mezclador?",
   "Oui, préchauffer": "Sí, precalentar",
   "Non, sans préchauffer": "No, iniciar sin precalentar",
-  "Modèle simulé": "Modelo simulado"
+  "Modèle simulé": "Modelo simulado",
+  "Tous les programmes": "Todos los programas",
+  "Favoris : %d / %d": "Favoritos: %d / %d",
+  "3 programmes favoris maximum": "Máximo 3 programas favoritos",
+  "Aucun programme favori.\nTouchez l'étoile dans « Tous les programmes » (3 maximum).": "Sin programas favoritos.\nToque una estrella en «Todos los programas» (máximo 3).",
+  "Ajouter aux favoris": "Añadir a favoritos",
+  "Retirer des favoris": "Quitar de favoritos",
+  "Récent": "Reciente"
 }

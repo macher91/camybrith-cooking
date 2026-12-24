@@ -58,7 +58,6 @@
   "Autre": "Sonstiges",
   "Autre erreur de la base": "Anderer Fehler der Motorbasis",
   "Autre source : les recettes déjà présentes dans l'appli d'origine du robot (remplacent celles du site).": "Andere Quelle: die Rezepte, die bereits in der Original-App des Geräts sind (sie ersetzen die der Website).",
-  "Autres programmes": "Weitere Programme",
   "Avec le fouet, vitesse %d maximum": "Mit dem Rühraufsatz höchstens Stufe %d",
   "Avis": "Bewertungen",
   "Avis indisponibles (pas de connexion ?)": "Bewertungen nicht verfügbar (keine Verbindung?)",
@@ -741,5 +740,12 @@
   "Voulez-vous d'abord préchauffer votre bol ?": "Möchten Sie Ihren Mixbehälter erst vorheizen?",
   "Oui, préchauffer": "Ja, bitte vorheizen",
   "Non, sans préchauffer": "Nein, ohne vorheizen starten",
-  "Modèle simulé": "Simuliertes Modell"
+  "Modèle simulé": "Simuliertes Modell",
+  "Tous les programmes": "Alle Programme",
+  "Favoris : %d / %d": "Favoriten: %d / %d",
+  "3 programmes favoris maximum": "Höchstens 3 Lieblingsprogramme",
+  "Aucun programme favori.\nTouchez l'étoile dans « Tous les programmes » (3 maximum).": "Keine Lieblingsprogramme.\nTippen Sie auf einen Stern unter „Alle Programme“ (max. 3).",
+  "Ajouter aux favoris": "Zu Favoriten hinzufügen",
+  "Retirer des favoris": "Aus Favoriten entfernen",
+  "Récent": "Zuletzt"
 }

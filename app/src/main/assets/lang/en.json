@@ -58,7 +58,6 @@
   "Autre": "Other",
   "Autre erreur de la base": "Other motor base error",
   "Autre source : les recettes déjà présentes dans l'appli d'origine du robot (remplacent celles du site).": "Other source: the recipes already in the robot's stock app (they replace the website's).",
-  "Autres programmes": "More programs",
   "Avec le fouet, vitesse %d maximum": "With the whisk, speed %d maximum",
   "Avis": "Reviews",
   "Avis indisponibles (pas de connexion ?)": "Reviews unavailable (no connection?)",
@@ -761,5 +760,12 @@
   "Il manque 1 ou 2 choses (%d)": "1 or 2 things missing (%d)",
   "3 ou 4 choses (%d)": "3 or 4 things (%d)",
   "Aucune recette ici pour l'instant.": "No recipe here yet.",
-  "Modèle simulé": "Simulated model"
+  "Modèle simulé": "Simulated model",
+  "Tous les programmes": "All programs",
+  "Favoris : %d / %d": "Favourites: %d / %d",
+  "3 programmes favoris maximum": "3 favourite programs maximum",
+  "Aucun programme favori.\nTouchez l'étoile dans « Tous les programmes » (3 maximum).": "No favourite programs.\nTap a star in \"All programs\" (3 maximum).",
+  "Ajouter aux favoris": "Add to favourites",
+  "Retirer des favoris": "Remove from favourites",
+  "Récent": "Recent"
 }
