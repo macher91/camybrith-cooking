@@ -63,13 +63,9 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     // --- Tab 0: Recommended today
     private lateinit var recView: LinearLayout
     private lateinit var recChips: LinearLayout
-    private lateinit var recPlannedBox: LinearLayout
-    private lateinit var recPlannedRow: LinearLayout
     private lateinit var recStatus: TextView
-    private lateinit var recMoreBtn: View
     private lateinit var recGrid: GridView
     private val recAdapter = HitAdapter({ recHits })
-    private var recPlanned: List<CookidooHit> = emptyList()
     private var recHits: List<CookidooHit> = emptyList()
     private var recTotal = 0
     private var recNextPage = 0
@@ -82,12 +78,25 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private var recMaxPrep: Int? = null
     private var recLangOnly = true
 
-    // --- Tab 1: Recipes search, sort & full filters
+    // --- Tab 1: My week (this week + next week)
+    private lateinit var planView: LinearLayout
+    private lateinit var planChips: LinearLayout
+    private lateinit var planStatus: TextView
+    private lateinit var planGrid: GridView
+    private val planAdapter = HitAdapter({ planShown })
+    private var planThisWeek: List<CookidooHit> = emptyList()
+    private var planNextWeek: List<CookidooHit> = emptyList()
+    private var planShown: List<CookidooHit> = emptyList()
+    private var planFilter = PLAN_ALL
+    private var planLoading = false
+    private var planLoadedOnce = false
+    private var planGen = 0
+
+    // --- Tab 2: Recipes search, sort & full filters
     private lateinit var searchView: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var searchChips: LinearLayout
     private lateinit var searchStatus: TextView
-    private lateinit var searchMoreBtn: View
     private lateinit var searchGrid: GridView
     private val searchAdapter = HitAdapter({ searchHits })
     private var searchHits: List<CookidooHit> = emptyList()
@@ -109,7 +118,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private var filterTags: MutableList<String> = ArrayList()
     private var filterLangOnly = true
 
-    // --- Tab 2: Collections (public catalog + personal lists + created recipes)
+    // --- Tab 3: Collections (public catalog + personal lists + created recipes)
     private lateinit var colView: FrameLayout
     private lateinit var colListView: LinearLayout
     private lateinit var colDetailView: LinearLayout
@@ -117,7 +126,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private lateinit var colSearchInput: EditText
     private lateinit var colChips: LinearLayout
     private lateinit var colStatus: TextView
-    private lateinit var colMoreBtn: View
     private lateinit var colGrid: GridView
     private lateinit var colDetailTitle: TextView
     private lateinit var colDetailCount: TextView
@@ -213,6 +221,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             c,
             listOf(
                 Icon.Kind.STAR to tr("Recommandées"),
+                Icon.Kind.CLOCK to tr("Ma semaine"),
                 Icon.Kind.SEARCH to tr("Recettes"),
                 Icon.Kind.GRID to tr("Collections"),
             ),
@@ -230,9 +239,11 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
 
         contentHost = FrameLayout(c)
         recView = buildRecommendedTab()
+        planView = buildPlannedTab()
         searchView = buildSearchTab()
         colView = buildCollectionsTab()
         contentHost.addView(recView, Ui.flp())
+        contentHost.addView(planView, Ui.flp())
         contentHost.addView(searchView, Ui.flp())
         contentHost.addView(colView, Ui.flp())
         root.addView(contentHost, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
@@ -242,6 +253,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private fun switchTab(tab: Int, loadIfNeeded: Boolean) {
         activeTab = tab
         recView.visibility = if (tab == TAB_RECOMMENDED) View.VISIBLE else View.GONE
+        planView.visibility = if (tab == TAB_PLANNED) View.VISIBLE else View.GONE
         searchView.visibility = if (tab == TAB_RECIPES) View.VISIBLE else View.GONE
         colView.visibility = if (tab == TAB_COLLECTIONS) View.VISIBLE else View.GONE
         if (loadIfNeeded) ensureTabLoaded(tab)
@@ -250,6 +262,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private fun ensureTabLoaded(tab: Int) {
         when (tab) {
             TAB_RECOMMENDED -> if (!recLoadedOnce && !recLoading) loadRecommended(reset = true)
+            TAB_PLANNED -> if (!planLoadedOnce && !planLoading) loadPlanned()
             TAB_RECIPES -> if (!searchLoadedOnce && !searchLoading) runSearch(reset = true)
             TAB_COLLECTIONS -> {
                 if (colFilter == COL_CATALOG && !catalogLoadedOnce && !catalogLoading) loadCatalogCollections(reset = true)
@@ -261,6 +274,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private fun refreshActiveTab() {
         when (activeTab) {
             TAB_RECOMMENDED -> loadRecommended(reset = true)
+            TAB_PLANNED -> loadPlanned()
             TAB_RECIPES -> runSearch(reset = true)
             TAB_COLLECTIONS -> {
                 if (colFilter == COL_CATALOG) loadCatalogCollections(reset = true)
@@ -281,14 +295,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         root.addView(scroller, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
         renderRecChips()
 
-        recPlannedBox = Ui.vertical(c).apply { visibility = View.GONE }
-        recPlannedBox.addView(Ui.label(c, "", Ui.ACCENT, 12.5f), Ui.lp(Ui.MATCH, Ui.WRAP, b = 6))
-        val plannedScroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
-        recPlannedRow = Ui.horizontal(c)
-        plannedScroll.addView(recPlannedRow)
-        recPlannedBox.addView(plannedScroll, Ui.lp(Ui.MATCH, Ui.WRAP, b = 10))
-        root.addView(recPlannedBox)
-
         recStatus = Ui.text(c, tr("Chargement des recommandations…"), 15f, Ui.TEXT2)
         root.addView(recStatus, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
 
@@ -296,11 +302,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             if (recHasMore && !recLoading) loadRecommended(reset = false)
         }
         root.addView(recGrid, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
-
-        recMoreBtn = Ui.button(c, tr("Charger plus"), Ui.Style.SECONDARY, Icon.Kind.CHEVRON_DOWN, height = 46, textSize = 15f) {
-            if (recHasMore && !recLoading) loadRecommended(reset = false)
-        }.apply { visibility = View.GONE }
-        root.addView(recMoreBtn, Ui.lp(Ui.WRAP, Ui.WRAP, t = 6).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         return root
     }
@@ -340,27 +341,86 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         }
     }
 
-    private fun renderPlannedRow() {
-        if (recPlanned.isEmpty()) {
-            recPlannedBox.visibility = View.GONE
-            return
+    // ------------------------------------------------------------------ Tab 1: My week
+
+    private fun buildPlannedTab(): LinearLayout {
+        val root = Ui.vertical(c)
+
+        val scroller = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        planChips = Ui.horizontal(c)
+        planChips.setPadding(0, Ui.u(2), 0, Ui.u(2))
+        scroller.addView(planChips)
+        root.addView(scroller, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        renderPlanChips()
+
+        planStatus = Ui.text(c, tr("Chargement du planning…"), 15f, Ui.TEXT2)
+        root.addView(planStatus, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+
+        planGrid = makeHitGrid(planAdapter, { planShown }) {}
+        root.addView(planGrid, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+
+        return root
+    }
+
+    private fun renderPlanChips() {
+        planChips.removeAllViews()
+        fun add(label: String, mode: Int) {
+            planChips.addView(Ui.toggleChip(c, label, planFilter == mode) {
+                planFilter = mode
+                renderPlanChips()
+                rebuildPlannedList()
+            }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         }
-        recPlannedBox.visibility = View.VISIBLE
-        (recPlannedBox.getChildAt(0) as? TextView)?.text = tr("Prévu cette semaine (%d)", recPlanned.size).uppercase()
-        recPlannedRow.removeAllViews()
-        for (h in recPlanned) {
-            val card = HitCard(compact = true)
-            card.bind(h, (Cookidoo.ID_PREFIX + h.id) in existingIds)
-            card.tap { openOrImport(h) }
-            recPlannedRow.addView(card, Ui.lp(Ui.u(200), Ui.WRAP, r = 10))
+        add(tr("Toutes"), PLAN_ALL)
+        add(tr("Cette semaine"), PLAN_THIS_WEEK)
+        add(tr("Semaine prochaine"), PLAN_NEXT_WEEK)
+    }
+
+    private fun rebuildPlannedList() {
+        planShown = when (planFilter) {
+            PLAN_THIS_WEEK -> planThisWeek
+            PLAN_NEXT_WEEK -> planNextWeek
+            else -> mergeHits(planThisWeek, planNextWeek)
         }
+        planAdapter.notifyDataSetChanged()
+        if (!planLoading) {
+            planStatus.text = if (planShown.isEmpty()) tr("Aucune recette planifiée.")
+            else tr("%d recettes affichées", planShown.size)
+        }
+    }
+
+    private fun loadPlanned() {
+        planGen++
+        val gen = planGen
+        planLoading = true
+        planStatus.text = tr("Chargement du planning…")
+        Thread {
+            try {
+                existingIds = a.app.recipes.ids()
+                val (thisWeek, nextWeek) = sync.loadPlannedTwoWeeks()
+                view.post {
+                    if (gen != planGen) return@post
+                    planLoading = false
+                    planLoadedOnce = true
+                    planThisWeek = thisWeek
+                    planNextWeek = nextWeek
+                    rebuildPlannedList()
+                }
+            } catch (e: Exception) {
+                view.post {
+                    if (gen != planGen) return@post
+                    planLoading = false
+                    planStatus.text = e.message ?: tr("Erreur Cookidoo")
+                    a.toast(planStatus.text.toString(), Ui.WARN)
+                }
+            }
+        }.start()
     }
 
     private fun loadRecommended(reset: Boolean) {
         if (reset) {
             recGen++
             recLoading = true
-            recMoreBtn.visibility = View.GONE
             recStatus.text = tr("Chargement des recommandations…")
         } else {
             if (recLoading || !recHasMore) return
@@ -387,15 +447,12 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                         if (gen != recGen) return@post
                         recLoading = false
                         recLoadedOnce = true
-                        recPlanned = bundle.planned
-                        renderPlannedRow()
                         recHits = bundle.featured.hits.distinctBy { it.id }
                         recTotal = bundle.featured.total
                         recHasMore = bundle.featured.hasMore
                         recNextPage = bundle.startPage + 1
                         recAdapter.notifyDataSetChanged()
                         updateHitsStatus(recStatus, recHits.size, recTotal)
-                        recMoreBtn.visibility = if (recHasMore) View.VISIBLE else View.GONE
                     }
                 } else {
                     val res = sync.search(CookidooSearchFilter(
@@ -418,7 +475,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                         recNextPage = targetPage + 1
                         recAdapter.notifyDataSetChanged()
                         updateHitsStatus(recStatus, recHits.size, recTotal)
-                        recMoreBtn.visibility = if (recHasMore) View.VISIBLE else View.GONE
                     }
                 }
             } catch (e: Exception) {
@@ -483,11 +539,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             if (searchHasMore && !searchLoading) runSearch(reset = false)
         }
         root.addView(searchGrid, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
-
-        searchMoreBtn = Ui.button(c, tr("Charger plus"), Ui.Style.SECONDARY, Icon.Kind.CHEVRON_DOWN, height = 46, textSize = 15f) {
-            if (searchHasMore && !searchLoading) runSearch(reset = false)
-        }.apply { visibility = View.GONE }
-        root.addView(searchMoreBtn, Ui.lp(Ui.WRAP, Ui.WRAP, t = 6).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         return root
     }
@@ -963,7 +1014,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             searchGen++
             searchLoading = true
             searchNextPage = 0
-            searchMoreBtn.visibility = View.GONE
             searchStatus.text = tr("Recherche des recettes…")
         } else {
             if (searchLoading || !searchHasMore) return
@@ -1011,7 +1061,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     searchNextPage = targetPage + 1
                     searchAdapter.notifyDataSetChanged()
                     updateHitsStatus(searchStatus, searchHits.size, searchTotal)
-                    searchMoreBtn.visibility = if (searchHasMore) View.VISIBLE else View.GONE
                 }
             } catch (e: Exception) {
                 view.post {
@@ -1107,11 +1156,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         }
         colListView.addView(colGrid, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
 
-        colMoreBtn = Ui.button(c, tr("Charger plus"), Ui.Style.SECONDARY, Icon.Kind.CHEVRON_DOWN, height = 46, textSize = 15f) {
-            if (colFilter == COL_CATALOG && catalogHasMore && !catalogLoading) loadCatalogCollections(reset = false)
-        }.apply { visibility = View.GONE }
-        colListView.addView(colMoreBtn, Ui.lp(Ui.WRAP, Ui.WRAP, t = 6).apply { gravity = Gravity.CENTER_HORIZONTAL })
-
         host.addView(colListView, Ui.flp())
 
         // Collection detail view
@@ -1155,7 +1199,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     if (!catalogLoadedOnce && !catalogLoading) loadCatalogCollections(reset = true)
                     else rebuildColItems()
                 } else {
-                    colMoreBtn.visibility = View.GONE
                     if (!colPersonalLoadedOnce && !colPersonalLoading) loadPersonalCollections()
                     else rebuildColItems()
                 }
@@ -1192,7 +1235,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         }
         colItems = out
         colListAdapter.notifyDataSetChanged()
-        colMoreBtn.visibility = if (colFilter == COL_CATALOG && catalogHasMore && !catalogLoading) View.VISIBLE else View.GONE
         val isLoading = if (colFilter == COL_CATALOG) catalogLoading else colPersonalLoading
         if (!isLoading) {
             colStatus.text = if (colItems.isEmpty()) tr("Aucune collection trouvée.") else tr("%d éléments", colItems.size)
@@ -1205,7 +1247,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             catalogGen++
             catalogLoading = true
             catalogNextPage = 0
-            colMoreBtn.visibility = View.GONE
             colStatus.text = tr("Chargement des collections…")
         } else {
             if (catalogLoading || !catalogHasMore) return
@@ -1398,10 +1439,10 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
 
     private fun refreshAdapters() {
         recAdapter.notifyDataSetChanged()
+        planAdapter.notifyDataSetChanged()
         searchAdapter.notifyDataSetChanged()
         colListAdapter.notifyDataSetChanged()
         colDetailAdapter.notifyDataSetChanged()
-        renderPlannedRow()
     }
 
     private fun mergeHits(existing: List<CookidooHit>, incoming: List<CookidooHit>): List<CookidooHit> {
@@ -1703,8 +1744,12 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
 
     companion object {
         private const val TAB_RECOMMENDED = 0
-        private const val TAB_RECIPES = 1
-        private const val TAB_COLLECTIONS = 2
+        private const val TAB_PLANNED = 1
+        private const val TAB_RECIPES = 2
+        private const val TAB_COLLECTIONS = 3
+        private const val PLAN_ALL = 0
+        private const val PLAN_THIS_WEEK = 1
+        private const val PLAN_NEXT_WEEK = 2
         private const val COL_CATALOG = 0
         private const val COL_MANAGED = 1
         private const val COL_CUSTOM = 2

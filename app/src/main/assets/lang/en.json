@@ -846,12 +846,10 @@
   "Recettes créées": "Created recipes",
   "Créée": "Created",
   "Importer la collection": "Import collection",
-  "Charger plus": "Load more",
   "Ma langue": "My language",
   "Prép. ≤ 15 min": "Prep ≤ 15 min",
   "≤ 30 min": "≤ 30 min",
   "Réinitialiser": "Reset",
-  "Prévu cette semaine (%d)": "Planned this week (%d)",
   "Chargement des recommandations…": "Loading recommendations…",
   "Chargement de la suite…": "Loading more…",
   "Chargement des collections…": "Loading collections…",
@@ -911,5 +909,10 @@
   "Ajouter un tag…": "Add tag…",
   "Note": "Rating",
   "Difficulté": "Difficulty",
-  "Langue": "Language"
+  "Langue": "Language",
+  "Ma semaine": "My week",
+  "Cette semaine": "This week",
+  "Semaine prochaine": "Next week",
+  "Aucune recette planifiée.": "No planned recipes.",
+  "Chargement du planning…": "Loading meal plan…"
 }

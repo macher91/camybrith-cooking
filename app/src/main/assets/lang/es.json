@@ -826,12 +826,10 @@
   "Recettes créées": "Recetas creadas",
   "Créée": "Creada",
   "Importer la collection": "Importar colección",
-  "Charger plus": "Cargar más",
   "Ma langue": "Mi idioma",
   "Prép. ≤ 15 min": "Prep. ≤ 15 min",
   "≤ 30 min": "≤ 30 min",
   "Réinitialiser": "Restablecer",
-  "Prévu cette semaine (%d)": "Planificado esta semana (%d)",
   "Chargement des recommandations…": "Cargando recomendaciones…",
   "Chargement de la suite…": "Cargando más…",
   "Chargement des collections…": "Cargando colecciones…",
@@ -891,5 +889,10 @@
   "Ajouter un tag…": "Buscar etiquetas…",
   "Note": "Valoración",
   "Difficulté": "Dificultad",
-  "Langue": "Idioma"
+  "Langue": "Idioma",
+  "Ma semaine": "Mi semana",
+  "Cette semaine": "Esta semana",
+  "Semaine prochaine": "Próxima semana",
+  "Aucune recette planifiée.": "No hay recetas planificadas.",
+  "Chargement du planning…": "Cargando planificación…"
 }

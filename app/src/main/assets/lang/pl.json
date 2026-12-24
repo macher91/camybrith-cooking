@@ -846,12 +846,10 @@
   "Recettes créées": "Własne przepisy",
   "Créée": "Własny",
   "Importer la collection": "Zaimportuj cały katalog",
-  "Charger plus": "Załaduj więcej",
   "Ma langue": "Tylko mój język",
   "Prép. ≤ 15 min": "Praca ≤ 15 min",
   "≤ 30 min": "≤ 30 min",
   "Réinitialiser": "Wyczyść filtry",
-  "Prévu cette semaine (%d)": "Zaplanowane w tym tygodniu (%d)",
   "Chargement des recommandations…": "Ładowanie polecanych przepisów…",
   "Chargement de la suite…": "Ładowanie kolejnych…",
   "Chargement des collections…": "Ładowanie katalogów…",
@@ -911,5 +909,10 @@
   "Ajouter un tag…": "Szukaj tagów…",
   "Note": "Ocena",
   "Difficulté": "Poziom trudności",
-  "Langue": "Język"
+  "Langue": "Język",
+  "Ma semaine": "Mój tydzień",
+  "Cette semaine": "Ten tydzień",
+  "Semaine prochaine": "Następny tydzień",
+  "Aucune recette planifiée.": "Brak zaplanowanych przepisów.",
+  "Chargement du planning…": "Ładowanie planu…"
 }

@@ -826,12 +826,10 @@
   "Recettes créées": "Eigene Rezepte",
   "Créée": "Eigenes",
   "Importer la collection": "Kollektion importieren",
-  "Charger plus": "Mehr laden",
   "Ma langue": "Meine Sprache",
   "Prép. ≤ 15 min": "Aktive Zeit ≤ 15 min",
   "≤ 30 min": "≤ 30 min",
   "Réinitialiser": "Zurücksetzen",
-  "Prévu cette semaine (%d)": "Diese Woche geplant (%d)",
   "Chargement des recommandations…": "Empfehlungen werden geladen…",
   "Chargement de la suite…": "Weitere werden geladen…",
   "Chargement des collections…": "Kollektionen werden geladen…",
@@ -891,5 +889,10 @@
   "Ajouter un tag…": "Tags suchen…",
   "Note": "Bewertung",
   "Difficulté": "Schwierigkeitsgrad",
-  "Langue": "Sprache"
+  "Langue": "Sprache",
+  "Ma semaine": "Meine Woche",
+  "Cette semaine": "Diese Woche",
+  "Semaine prochaine": "Nächste Woche",
+  "Aucune recette planifiée.": "Keine geplanten Rezepte.",
+  "Chargement du planning…": "Wochenplan wird geladen…"
 }

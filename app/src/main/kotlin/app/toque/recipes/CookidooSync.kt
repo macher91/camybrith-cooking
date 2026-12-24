@@ -102,16 +102,16 @@ class CookidooSync(
     fun loadCollectionDetails(collectionId: String): CookidooCollection =
         client().getCollectionDetails(collectionId)
 
-    fun loadRecommendedToday(
-        difficulty: String? = null,
-        maxTotalMinutes: Int? = null,
-        maxPrepMinutes: Int? = null,
-        languageOnly: Boolean = true,
-    ): RecommendedBundle {
-        val c = client()
-        val planned = try {
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            c.getCalendarWeekHits(today)
+    fun loadPlannedWeek(weekOffset: Int = 0): List<CookidooHit> {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, weekOffset * 7)
+        val isoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+        return client().getCalendarWeekHits(isoDate)
+    }
+
+    fun loadPlannedTwoWeeks(): Pair<List<CookidooHit>, List<CookidooHit>> {
+        val thisWeek = try {
+            loadPlannedWeek(0)
         } catch (e: CookidooException) {
             if (e.authError) throw e
             log.write("cookidoo", "calendrier : ${e.message}")
@@ -120,7 +120,26 @@ class CookidooSync(
             log.write("cookidoo", "calendrier : ${e.message}")
             emptyList()
         }
+        val nextWeek = try {
+            loadPlannedWeek(1)
+        } catch (e: CookidooException) {
+            if (e.authError) throw e
+            log.write("cookidoo", "calendrier +1 : ${e.message}")
+            emptyList()
+        } catch (e: Exception) {
+            log.write("cookidoo", "calendrier +1 : ${e.message}")
+            emptyList()
+        }
+        return thisWeek to nextWeek
+    }
 
+    fun loadRecommendedToday(
+        difficulty: String? = null,
+        maxTotalMinutes: Int? = null,
+        maxPrepMinutes: Int? = null,
+        languageOnly: Boolean = true,
+    ): RecommendedBundle {
+        val c = client()
         val daySeed = if (difficulty == null && maxTotalMinutes == null && maxPrepMinutes == null) {
             Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % 5
         } else 0
@@ -139,7 +158,7 @@ class CookidooSync(
             actualPage = 0
             res = c.searchRecipes(filter.copy(page = 0))
         }
-        return RecommendedBundle(planned, res, actualPage)
+        return RecommendedBundle(emptyList(), res, actualPage)
     }
 
     fun loadCollections(): CollectionsBundle {
