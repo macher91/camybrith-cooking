@@ -113,12 +113,6 @@ class RecipesScreen(
         bar.addView(field, LinearLayout.LayoutParams(0, Ui.u(58), 1f))
         count = Ui.text(c, "", 15.5f, Ui.TEXT2)
         bar.addView(count, Ui.lp(Ui.WRAP, Ui.WRAP, l = 16))
-        if (thermomix || a.prefs.cookidooLoggedIn) {
-            bar.addView(Ui.button(c, "Cookidoo", Ui.Style.SECONDARY, Icon.Kind.SEARCH, height = 52, textSize = 16f) {
-                if (a.prefs.cookidooLoggedIn) a.push(CookidooSearchScreen(a))
-                else a.toast(tr("Connectez votre compte Cookidoo dans Réglages"), Ui.WARN)
-            }, Ui.lp(Ui.WRAP, Ui.WRAP, l = 12))
-        }
         root.addView(bar)
 
         val scroller = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }

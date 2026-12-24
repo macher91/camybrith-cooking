@@ -345,8 +345,8 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                         }
                     }.start()
                 }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
-                actions.addView(Ui.button(c, tr("Rechercher sur Cookidoo"), Ui.Style.SECONDARY, Icon.Kind.SEARCH, height = 54) {
-                    a.push(CookidooSearchScreen(a))
+                actions.addView(Ui.button(c, tr("Ouvrir Cookidoo"), Ui.Style.SECONDARY, Icon.Kind.CLOUD, height = 54) {
+                    a.open(Section.COOKIDOO)
                 }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
                 actions.addView(Ui.button(c, tr("Déconnexion"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 54) {
                     a.prefs.clearCookidooAuth()

@@ -3,6 +3,7 @@ package app.toque.core
 import app.toque.core.json.Json
 import app.toque.core.recipes.CookidooClient
 import app.toque.core.recipes.CookidooRegion
+import app.toque.core.recipes.CookidooSearchFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -90,5 +91,96 @@ class CookidooClientTest {
         assertEquals(CookidooRegion.PL, CookidooRegion.defaultForLanguage("pl"))
         assertEquals("pl", CookidooRegion.PL.language)
         assertEquals("https://cookidoo.pl", CookidooRegion.PL.baseUrl)
+    }
+
+    @Test
+    fun buildSearchParamsOmitsEmptyQueryAndEncodesFilters() {
+        val params = CookidooClient.buildSearchParams(
+            CookidooSearchFilter(
+                query = "   ",
+                difficulty = "easy",
+                maxTotalMinutes = 30,
+                maxPrepMinutes = 15,
+                topRated = true,
+                languageOnly = true,
+                page = 2,
+                pageSize = 40,
+            ),
+            CookidooRegion.PL,
+        )
+        assertFalse(params.containsKey("query"))
+        assertEquals("pl", params["languages"])
+        assertEquals("easy", params["difficulty"])
+        assertEquals("1800", params["totalTime"])
+        assertEquals("900", params["preparationTime"])
+        assertEquals("5,4", params["ratings"])
+        assertEquals("2", params["page"])
+        assertEquals("40", params["pageSize"])
+    }
+
+    @Test
+    fun parseSearchPageDetectsHasMoreBeyondTwenty() {
+        val items = (1..20).joinToString(",") { """{"id":"r$it","title":"Przepis $it","totalTime":600}""" }
+        val noTotalJson = """{"data":[$items]}"""
+        val p1 = CookidooClient.parseSearchPage(Json.parse(noTotalJson) as Map<String, Any?>, page = 0, pageSize = 40)
+        assertEquals(20, p1.hits.size)
+        assertTrue(p1.hasMore)
+
+        val withTotalJson = """{"total":100,"data":[$items]}"""
+        val p2 = CookidooClient.parseSearchPage(Json.parse(withTotalJson) as Map<String, Any?>, page = 0, pageSize = 40)
+        assertEquals(100, p2.total)
+        assertTrue(p2.hasMore)
+
+        val lastPage = CookidooClient.parseSearchPage(Json.parse(withTotalJson) as Map<String, Any?>, page = 4, pageSize = 20)
+        assertFalse(lastPage.hasMore)
+    }
+
+    @Test
+    fun parseManagedCollectionsIncludesRecipesAndCover() {
+        val json = """{
+          "managedlists": [{
+            "id": "col500561",
+            "title": "Zimowe słodkości",
+            "description": "Pyszne desery",
+            "chapters": [{
+              "title": "Rozdział 1",
+              "recipes": [{
+                "id": "r907016",
+                "title": "Mini-Pavlova",
+                "totalTime": "6600.0",
+                "assets": {"images": {"square": "https://assets.tmecosys.com/image/upload/{transformation}/img/a.jpg"}}
+              }]
+            }]
+          }]
+        }"""
+        val cols = CookidooClient.parseCollections(Json.parse(json) as Map<String, Any?>, "managedlists")
+        assertEquals(1, cols.size)
+        val col = cols[0]
+        assertFalse(col.isCustom)
+        assertEquals("Pyszne desery", col.description)
+        assertEquals(1, col.recipes.size)
+        assertEquals(6600, col.recipes[0].totalSeconds)
+        assertNotNull(col.coverUrl)
+        assertTrue(col.coverUrl!!.contains("t_web_shared_recipe_221x240"))
+    }
+
+    @Test
+    fun parseCalendarWeekHitsExtractsRichRecipes() {
+        val json = """{
+          "myDays": [{
+            "recipes": [{
+              "id": "r214846",
+              "title": "Waffles",
+              "totalTime": "1500.0",
+              "assets": {"images": {"square": "https://assets.tmecosys.com/image/upload/{transformation}/img/w.jpg"}}
+            }]
+          }]
+        }"""
+        val hits = CookidooClient.parseCalendarWeekHits(Json.parse(json) as Map<String, Any?>)
+        assertEquals(1, hits.size)
+        assertEquals("r214846", hits[0].id)
+        assertEquals("Waffles", hits[0].title)
+        assertEquals(1500, hits[0].totalSeconds)
+        assertNotNull(hits[0].thumbnailUrl)
     }
 }

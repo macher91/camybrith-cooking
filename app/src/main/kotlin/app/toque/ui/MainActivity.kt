@@ -38,6 +38,7 @@ import app.toque.recipes.LidlSync
 import app.toque.recipes.SyncService
 import app.toque.update.Updater
 import app.toque.ui.screens.CookScreen
+import app.toque.ui.screens.CookidooScreen
 import app.toque.ui.screens.HomeScreen
 import app.toque.ui.screens.ManualScreen
 import app.toque.ui.screens.ProgramsScreen
@@ -443,6 +444,7 @@ class MainActivity : Activity() {
                 Section.HOME -> HomeScreen(this)
                 Section.RECIPES -> RecipesScreen(this)
                 Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
+                Section.COOKIDOO -> CookidooScreen(this)
                 Section.MANUAL -> ManualScreen(this)
                 Section.PROGRAMS -> ProgramsScreen(this)
                 Section.SCALE -> ScaleScreen(this)

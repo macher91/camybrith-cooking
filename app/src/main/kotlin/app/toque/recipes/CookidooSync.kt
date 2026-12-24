@@ -8,14 +8,18 @@ import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
 import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.CookidooClient
+import app.toque.core.recipes.CookidooCollection
 import app.toque.core.recipes.CookidooException
+import app.toque.core.recipes.CookidooHit
 import app.toque.core.recipes.CookidooRegion
+import app.toque.core.recipes.CookidooSearchFilter
 import app.toque.core.recipes.CookidooSearchPage
 import app.toque.core.recipes.CookidooTokens
 import app.toque.core.recipes.Recipe
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,8 +62,137 @@ class CookidooSync(
         return user.ifBlank { email.trim() }
     }
 
+    data class CollectionsBundle(
+        val managed: List<CookidooCollection>,
+        val custom: List<CookidooCollection>,
+        val created: List<Cookidoo.ApiRecipeResult>,
+    )
+
+    data class RecommendedBundle(
+        val planned: List<CookidooHit>,
+        val featured: CookidooSearchPage,
+        val startPage: Int,
+    )
+
+    fun regionLabel(): String = region().baseUrl.removePrefix("https://")
+
+    fun search(filter: CookidooSearchFilter): CookidooSearchPage =
+        client().searchRecipes(filter)
+
     fun search(query: String, page: Int = 0): CookidooSearchPage =
-        client().searchRecipes(query, page = page, pageSize = 20)
+        search(CookidooSearchFilter(query = query, page = page, pageSize = 40))
+
+    fun loadRecommendedToday(
+        difficulty: String? = null,
+        maxTotalMinutes: Int? = null,
+        maxPrepMinutes: Int? = null,
+        languageOnly: Boolean = true,
+    ): RecommendedBundle {
+        val c = client()
+        val planned = try {
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            c.getCalendarWeekHits(today)
+        } catch (e: CookidooException) {
+            if (e.authError) throw e
+            log.write("cookidoo", "calendrier : ${e.message}")
+            emptyList()
+        } catch (e: Exception) {
+            log.write("cookidoo", "calendrier : ${e.message}")
+            emptyList()
+        }
+
+        val daySeed = if (difficulty == null && maxTotalMinutes == null && maxPrepMinutes == null) {
+            Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % 5
+        } else 0
+        val filter = CookidooSearchFilter(
+            difficulty = difficulty,
+            maxTotalMinutes = maxTotalMinutes,
+            maxPrepMinutes = maxPrepMinutes,
+            topRated = true,
+            languageOnly = languageOnly,
+            page = daySeed,
+            pageSize = 40,
+        )
+        var res = c.searchRecipes(filter)
+        var actualPage = daySeed
+        if (daySeed > 0 && res.hits.isEmpty()) {
+            actualPage = 0
+            res = c.searchRecipes(filter.copy(page = 0))
+        }
+        return RecommendedBundle(planned, res, actualPage)
+    }
+
+    fun loadCollections(): CollectionsBundle {
+        val c = client()
+        val managed = try {
+            c.getManagedCollections()
+        } catch (e: CookidooException) {
+            if (e.authError) throw e
+            log.write("cookidoo", "collections gérées : ${e.message}")
+            emptyList()
+        }
+        val custom = try {
+            c.getCustomCollections()
+        } catch (e: CookidooException) {
+            if (e.authError) throw e
+            log.write("cookidoo", "collections perso : ${e.message}")
+            emptyList()
+        }
+        val created = try {
+            c.listCustomRecipes()
+        } catch (e: CookidooException) {
+            if (e.authError) throw e
+            log.write("cookidoo", "recettes créées : ${e.message}")
+            emptyList()
+        }
+        return CollectionsBundle(managed, custom, created)
+    }
+
+    fun importBatch(
+        ids: List<String>,
+        progress: (done: Int, total: Int, title: String) -> Unit = { _, _, _ -> },
+    ): Pair<Int, Int> {
+        val c = client()
+        val existingIds = repo.ids()
+        val toFetch = ids.distinct().filter { (Cookidoo.ID_PREFIX + it) !in existingIds }
+        if (toFetch.isEmpty()) return 0 to 0
+        var imported = 0
+        var failed = 0
+        val batch = ArrayList<Recipe>(5)
+        for ((i, id) in toFetch.withIndex()) {
+            try {
+                val res = c.getRecipeDetails(id)
+                progress(i + 1, toFetch.size, res.recipe.title)
+                savePhoto(c, res.recipe.id, res.imageUrl)
+                batch += res.recipe
+                imported++
+                if (batch.size >= 5) {
+                    repo.upsertAll(ArrayList(batch), rebuild = false)
+                    batch.clear()
+                }
+            } catch (e: CookidooException) {
+                if (e.authError) {
+                    if (batch.isNotEmpty()) repo.upsertAll(ArrayList(batch), rebuild = true)
+                    throw e
+                }
+                failed++
+                log.write("cookidoo", "import lot $id : ${e.message}")
+            }
+            if (i + 1 < toFetch.size) pause(150)
+        }
+        if (batch.isNotEmpty()) {
+            repo.upsertAll(ArrayList(batch), rebuild = false)
+        }
+        repo.refresh()
+        return imported to failed
+    }
+
+    fun importCreatedRecipe(res: Cookidoo.ApiRecipeResult): Recipe {
+        savePhoto(client(), res.recipe.id, res.imageUrl)
+        repo.upsertAll(listOf(res.recipe))
+        log.write("cookidoo", "importée (créée) : ${res.recipe.title} (${res.recipe.id})")
+        return res.recipe
+    }
 
     fun importRecipe(id: String, isCustom: Boolean = false): Recipe {
         val c = client()

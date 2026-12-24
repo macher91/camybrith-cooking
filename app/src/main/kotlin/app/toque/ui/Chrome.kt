@@ -31,6 +31,7 @@ enum class Section(val icon: Icon.Kind, private val fr: String, private val menu
     HOME(Icon.Kind.HOME, trKey("Accueil")),
     RECIPES(Icon.Kind.BOOK, trKey("Recettes")),
     THERMOMIX(Icon.Kind.HAT, trKey("Thermomix")),
+    COOKIDOO(Icon.Kind.CLOUD, trKey("Cookidoo")),
     MANUAL(Icon.Kind.POT, trKey("Cuisson"), trKey("Cuisson (menu)")),
     PROGRAMS(Icon.Kind.GRID, trKey("Programmes")),
     SCALE(Icon.Kind.SCALE, trKey("Balance")),
@@ -71,7 +72,7 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         setBackgroundColor(Ui.RAIL)
-        setPadding(0, Ui.u(16), 0, Ui.u(12))
+        setPadding(0, Ui.u(12), 0, Ui.u(10))
         // Marque : la cocotte orange et le nom de l'appli, comme le logo de démarrage.
         val logo = Ui.vertical(a, Gravity.CENTER_HORIZONTAL)
         logo.addView(BrandMark(a), LayoutParams(Ui.u(34), Ui.u(30)))
@@ -83,20 +84,20 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
             letterSpacing = 0.3f
             maxLines = 1
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 1))
-        addView(logo, Ui.lp(Ui.WRAP, Ui.WRAP, b = 12))
+        addView(logo, Ui.lp(Ui.WRAP, Ui.WRAP, b = 8))
         for (s in Section.values()) {
             if (s == Section.SETTINGS) addView(View(a), LayoutParams(1, 0, 1f))
             val item = item(s)
             items[s] = item
-            // Sept entrées dans 600 unités de haut : 60 + 3 chacune.
-            addView(item, LayoutParams(Ui.u(74), Ui.u(60)).apply { topMargin = Ui.u(3) })
+            // Huit entrées dans 600 unités de haut : 54 + 2 chacune.
+            addView(item, LayoutParams(Ui.u(74), Ui.u(54)).apply { topMargin = Ui.u(2) })
         }
     }
 
     private fun item(s: Section): LinearLayout {
         val v = Ui.vertical(a, Gravity.CENTER)
-        v.addView(Icon(a, s.icon, Ui.TEXT2), LayoutParams(Ui.u(24), Ui.u(24)))
-        v.addView(Ui.text(a, s.label, 12.5f, Ui.TEXT2, Ui.REGULAR).apply { gravity = Gravity.CENTER; maxLines = 1 }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 5))
+        v.addView(Icon(a, s.icon, Ui.TEXT2), LayoutParams(Ui.u(22), Ui.u(22)))
+        v.addView(Ui.text(a, s.label, 12f, Ui.TEXT2, Ui.REGULAR).apply { gravity = Gravity.CENTER; maxLines = 1 }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 3))
         v.isClickable = true
         v.contentDescription = s.label
         v.tap { a.open(s) }
