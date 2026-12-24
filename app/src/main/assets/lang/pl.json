@@ -780,5 +780,6 @@
   "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Ochrona termiczna silnika: osiągnięto limit %s ugniatania.\n\nPozwól silnikowi ostygnąć przez %s przed kolejnym uruchomieniem.",
   "Refroidissement : %s": "Chłodzenie: %s",
   "moteur %s / %s": "silnik %s / %s",
-  "Gobelet doseur en place": "Załóż miarkę w pokrywie"
+  "Gobelet doseur en place": "Załóż miarkę w pokrywie",
+  "Modèle simulé": "Symulowany model"
 }

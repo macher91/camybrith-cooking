@@ -780,5 +780,6 @@
   "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Motor thermal protection: %s kneading limit reached.\n\nLet the motor cool down for %s before restarting.",
   "Refroidissement : %s": "Cooldown: %s",
   "moteur %s / %s": "motor %s / %s",
-  "Gobelet doseur en place": "Insert measuring cup in lid"
+  "Gobelet doseur en place": "Insert measuring cup in lid",
+  "Modèle simulé": "Simulated model"
 }

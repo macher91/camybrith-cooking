@@ -780,5 +780,6 @@
   "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Protección térmica del motor: límite de %s de amasado alcanzado.\n\nDeje enfriar el motor durante %s antes de reiniciar.",
   "Refroidissement : %s": "Enfriamiento: %s",
   "moteur %s / %s": "motor %s / %s",
-  "Gobelet doseur en place": "Colocar el vaso medidor en la tapa"
+  "Gobelet doseur en place": "Colocar el vaso medidor en la tapa",
+  "Modèle simulé": "Modelo simulado"
 }
