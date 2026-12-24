@@ -231,7 +231,9 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
 
     private fun refreshEnds() {
         for (item in items) {
-            item.finish.text = ProgramCatalog.finishText(item.entry, item.seconds)
+            val (txt, col) = ProgramCatalog.finishLine(a, item.entry, item.seconds)
+            item.finish.text = txt
+            item.finish.setTextColor(col)
         }
     }
 

@@ -25,6 +25,12 @@ class ToqueApp : Application() {
     val recipes: RecipeRepo by lazy { RecipeRepo(this) }
     val fridge: Fridge by lazy { Fridge(this) }
     val homeAssistant: HomeAssistant by lazy { HomeAssistant(this) }
+    val kneadGuard: app.toque.core.machine.KneadGuard by lazy {
+        app.toque.core.machine.KneadGuard(prefs.kneadUsedMs, prefs.kneadUpdatedMs) { used, at ->
+            prefs.kneadUsedMs = used
+            prefs.kneadUpdatedMs = at
+        }
+    }
 
     /** Recette guidée affichée et son étape (pour MQTT) ; null hors de l'écran de recette. */
     @Volatile var cooking: Pair<app.toque.core.recipes.Recipe, Int>? = null

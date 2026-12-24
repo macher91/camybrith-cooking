@@ -347,6 +347,19 @@ class Prefs(context: Context) {
         recentPrograms = (listOf(key) + recentPrograms.filter { it != key }).take(MAX_RECENT_PROGRAMS)
     }
 
+    /** Compteur thermique logiciel du pétrissage (durée cumulée et horodatage). */
+    var kneadUsedMs: Long
+        get() = p.getLong("kneadUsedMs", 0L)
+        set(v) {
+            p.edit().putLong("kneadUsedMs", v).commit()
+        }
+
+    var kneadUpdatedMs: Long
+        get() = p.getLong("kneadUpdatedMs", 0L)
+        set(v) {
+            p.edit().putLong("kneadUpdatedMs", v).commit()
+        }
+
     companion object {
         const val MAX_FAVORITE_PROGRAMS = 3
         const val MAX_RECENT_PROGRAMS = 12

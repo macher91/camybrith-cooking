@@ -25,6 +25,7 @@ import app.toque.core.i18n.tr
 import app.toque.core.machine.EventType
 import app.toque.core.machine.JobKind
 import app.toque.core.machine.JobSpec
+import app.toque.core.machine.KneadGuard
 import app.toque.core.machine.MachineEvent
 import app.toque.core.machine.PauseReason
 import app.toque.core.machine.Programs
@@ -359,6 +360,7 @@ class MainActivity : Activity() {
             lid -> wakeScreen("couvercle")
             weighing -> wakeScreen("balance")
         }
+        app.kneadGuard.onSnapshot(s, System.currentTimeMillis())
         refreshKnob(s)
         topBar.update(s)
         machineBar.update(s)
@@ -724,6 +726,33 @@ class MainActivity : Activity() {
      * Monsieur Cuisine Smart) ; si le contenu est chaud, demande la confirmation de mixage.
      */
     fun startJob(spec: JobSpec, onHotConfirmed: () -> Unit = {}, done: (Verdict) -> Unit = {}) {
+        if (spec.kind == JobKind.KNEAD) {
+            val res = app.kneadGuard.checkStart(spec.totalMs, System.currentTimeMillis())
+            if (!res.allowed) {
+                app.log.write("securite", "pétrissage refusé : ${res.usedMs / 1000}s/${KneadGuard.MAX_KNEAD_MS / 1000}s, attente ${res.waitMs / 1000}s")
+                val msg = if (res.availableMs >= 30_000L) {
+                    tr(
+                        "Protection thermique du moteur : %s de pétrissage utilisés sur %s.\n\n" +
+                            "Vous pouvez pétrir jusqu'à %s maintenant, ou patienter %s pour %s.",
+                        SafetyPolicy.formatDuration(res.usedMs),
+                        SafetyPolicy.formatDuration(KneadGuard.MAX_KNEAD_MS),
+                        SafetyPolicy.formatDuration(res.availableMs),
+                        SafetyPolicy.formatDuration(res.waitMs),
+                        SafetyPolicy.formatDuration(spec.totalMs),
+                    )
+                } else {
+                    tr(
+                        "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\n" +
+                            "Laissez le moteur refroidir pendant %s avant de relancer.",
+                        SafetyPolicy.formatDuration(KneadGuard.MAX_KNEAD_MS),
+                        SafetyPolicy.formatDuration(res.waitMs),
+                    )
+                }
+                infoDialog(tr("Refroidissement du moteur"), msg, icon = Icon.Kind.KNEAD)
+                done(Verdict.refuse("knead_cooldown", msg))
+                return
+            }
+        }
         if (spec.kind == JobKind.STEAM && spec.smartProgram.isEmpty() && !spec.preheat) {
             askSteamPreheat(spec, onHotConfirmed, done)
             return

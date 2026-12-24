@@ -775,5 +775,10 @@
   "Pâte levée": "Hefeteig",
   "Yaourt nature": "Naturjoghurt",
   "Yaourt ferme": "Stichfester Joghurt",
-  "Gobelet doseur en place": "Messbecher in den Deckel einsetzen"
+  "Gobelet doseur en place": "Messbecher in den Deckel einsetzen",
+  "Refroidissement du moteur": "Motorabkühlung",
+  "Protection thermique du moteur : %s de pétrissage utilisés sur %s.\n\nVous pouvez pétrir jusqu'à %s maintenant, ou patienter %s pour %s.": "Motorschutz: %s von %s Knetzeit verbraucht.\n\nSie können jetzt bis zu %s kneten oder %s warten, um %s zu starten.",
+  "Protection thermique du moteur : limite de %s de pétrissage atteinte.\n\nLaissez le moteur refroidir pendant %s avant de relancer.": "Motorschutz: Knetlimit von %s erreicht.\n\nLassen Sie den Motor %s abkühlen, bevor Sie erneut starten.",
+  "Refroidissement : %s": "Abkühlung: %s",
+  "moteur %s / %s": "Motor %s / %s"
 }
