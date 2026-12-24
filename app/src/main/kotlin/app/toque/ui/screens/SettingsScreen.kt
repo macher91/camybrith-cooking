@@ -17,6 +17,7 @@ import app.toque.Prefs
 import app.toque.TimeSync
 import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
+import app.toque.core.machine.RobotModel
 import app.toque.core.machine.TemperatureTable
 import app.toque.core.machine.RootShell
 import app.toque.core.machine.Snapshot
@@ -45,6 +46,8 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     private lateinit var menu: LinearLayout
     private lateinit var pageBox: FrameLayout
     private lateinit var modeRow: LinearLayout
+    private lateinit var demoRobotBox: LinearLayout
+    private lateinit var demoRobotRow: LinearLayout
     private lateinit var twinBox: LinearLayout
     private lateinit var host: EditText
     private lateinit var port: EditText
@@ -56,6 +59,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     private lateinit var timeText: TextView
     private var settingTime = false
     private var mode = a.prefs.mode
+    private var robot = a.prefs.robot
     private var syncing = false
 
     private enum class Upd { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, INSTALLING, ERROR }
@@ -136,6 +140,11 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         val machine = section(tr("Machine"), Icon.Kind.POT)
         modeRow = Ui.horizontal(c)
         machine.addView(modeRow, Ui.lp(t = 4))
+        demoRobotBox = Ui.vertical(c)
+        demoRobotBox.addView(Ui.label(c, tr("Modèle simulé"), Ui.TEXT2, 12f), Ui.lp(b = 6))
+        demoRobotRow = Ui.horizontal(c)
+        demoRobotBox.addView(demoRobotRow)
+        machine.addView(demoRobotBox, Ui.lp(t = 12))
         twinBox = Ui.horizontal(c)
         host = field(a.prefs.twinHost, tr("Hôte"))
         port = field(a.prefs.twinPort.toString(), "Port").apply { inputType = InputType.TYPE_CLASS_NUMBER }
@@ -484,13 +493,29 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                 Prefs.Mode.HARDWARE -> tr("Machine réelle")
             }, mode == m) { mode = m; renderModes() }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         }
+        demoRobotBox.visibility = if (mode == Prefs.Mode.DEMO) View.VISIBLE else View.GONE
+        demoRobotRow.removeAllViews()
+        val robotChoices = listOf(
+            RobotModel.AUTO to tr("Automatique"),
+            RobotModel.SMART.key to "Smart",
+            RobotModel.CONNECT.key to "Connect",
+        )
+        val selectedRobot = if (robot == RobotModel.SMART_R818.key) RobotModel.SMART.key else robot
+        for ((key, label) in robotChoices) {
+            demoRobotRow.addView(Ui.toggleChip(c, label, selectedRobot == key) {
+                robot = key
+                renderModes()
+            }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
+        }
         twinBox.visibility = if (mode == Prefs.Mode.TWIN) View.VISIBLE else View.GONE
         serialBox.visibility = if (mode == Prefs.Mode.HARDWARE) View.VISIBLE else View.GONE
+        val shownModel = if (mode == Prefs.Mode.DEMO) (RobotModel.of(robot) ?: a.prefs.robotModel) else a.prefs.robotModel
+        val shownDev = if (mode == Prefs.Mode.HARDWARE) a.prefs.serialDevice else shownModel.serialDevice
         linkText.text = when (mode) {
             Prefs.Mode.DEMO -> tr("Base moteur simulée : pour essayer l'appli sur n'importe quel appareil Android.")
             Prefs.Mode.TWIN -> tr("Jumeau numérique du SDK lancé sur un PC (tools/twin.py). Avec « adb reverse tcp:8765 tcp:8765 », gardez 127.0.0.1.")
             Prefs.Mode.HARDWARE -> tr("Pilote le vrai moteur par le port série. Exige le root. L'appli d'origine est coupée du moteur (réversible).")
-        } + if (mode == Prefs.Mode.TWIN) "" else "\n" + tr("Robot : %s", a.prefs.robotModel.label) + " (" + a.prefs.serialDevice + ")"
+        } + if (mode == Prefs.Mode.TWIN) "" else "\n" + tr("Robot : %s", shownModel.label) + " (" + shownDev + ")"
     }
 
     private fun applyMode() {
@@ -512,6 +537,8 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun save() {
+        val prevRobot = a.prefs.activeRobot
+        a.prefs.robot = if (mode == Prefs.Mode.DEMO) robot else RobotModel.AUTO
         a.prefs.mode = mode
         val customDev = serialDeviceField.text.toString().trim()
         if (customDev.isNotEmpty()) a.prefs.serialDevice = customDev
@@ -521,6 +548,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         a.prefs.twinPort = port.text.toString().trim().toIntOrNull() ?: 8765
         a.machine.reconfigure { v -> if (v.ok) a.toast(tr("Mode : %s", mode.label), Ui.OK) else a.refusal(v) }
         a.refreshTitle()
+        if (a.prefs.activeRobot != prevRobot) a.applyTheme()
     }
 
     private fun prepareHardware() {
