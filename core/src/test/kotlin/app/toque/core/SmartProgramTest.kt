@@ -5,6 +5,7 @@ import app.toque.core.machine.ControllerConfig
 import app.toque.core.machine.EventType
 import app.toque.core.machine.JobState
 import app.toque.core.machine.MachineController
+import app.toque.core.machine.Programs
 import app.toque.core.machine.SafetyPolicy
 import app.toque.core.protocol.Mcs
 import app.toque.core.smart.SmartProgram
@@ -143,5 +144,27 @@ class SmartProgramTest {
         // Les programmes lents ne sont pas concernés.
         b.c.stop(); b.step(600); b.c.clearFinished()
         assertTrue(b.c.startJob(SmartProgram.KETTLE.job(120_000, 100)).ok)
+    }
+
+    @Test fun presetJobsPassSafetyAndSmartBounds() {
+        assertTrue(SafetyPolicy.checkJob(Programs.knead(45_000L), null, Mcs.MAX_TEMPERATURE_LEVEL).isEmpty())
+        assertTrue(SafetyPolicy.checkJob(Programs.kneadSolid(60_000L), null, Mcs.MAX_TEMPERATURE_LEVEL).isEmpty())
+        assertTrue(SafetyPolicy.checkJob(Programs.kneadLiquid(60_000L), null, Mcs.MAX_TEMPERATURE_LEVEL).isEmpty())
+        val clean = Programs.intensiveClean()
+        assertEquals(360_000L, clean.totalMs)
+        assertTrue(SafetyPolicy.checkJob(clean, null, Mcs.MAX_TEMPERATURE_LEVEL).isEmpty())
+
+        for (sec in intArrayOf(480, 540, 900, 600, 720, 1080, 660, 780, 1080)) {
+            assertTrue("egg $sec", SmartProgram.EGGS.check(sec * 1000L, 130).isEmpty())
+        }
+        for ((sec, c) in listOf(600 to 40, 720 to 70, 720 to 80, 900 to 90, 900 to 100)) {
+            assertTrue("kettle $sec/$c", SmartProgram.KETTLE.check(sec * 1000L, c).isEmpty())
+        }
+        for (sec in intArrayOf(1200, 1500, 2400, 2700)) {
+            assertTrue("rice $sec", SmartProgram.RICE.check(sec * 1000L, 100).isEmpty())
+        }
+        for ((sec, c) in listOf(3600 to 38, 28800 to 40, 36000 to 42)) {
+            assertTrue("ferment $sec/$c", SmartProgram.FERMENT.check(sec * 1000L, c).isEmpty())
+        }
     }
 }

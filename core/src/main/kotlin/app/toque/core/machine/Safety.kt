@@ -224,6 +224,50 @@ object Programs {
         cyclic = true,
     )
 
+    /** Pétrir pâte ferme (cycle du Smart, y2.i) : 45 s normal / 15 s pause / 20 s inverse / 10 s pause / 20 s normal / 10 s pause. */
+    fun kneadSolid(durationMs: Long = 60_000L) = JobSpec(
+        kind = JobKind.KNEAD,
+        label = JobKind.KNEAD.label,
+        phases = listOf(
+            Phase(Setting(Operation.KNEAD, 4, 0, CW), 45_000L),
+            Phase(Setting.rest(CW), 15_000L),
+            Phase(Setting(Operation.KNEAD, 4, 0, CCW), 20_000L),
+            Phase(Setting.rest(CCW), 10_000L),
+            Phase(Setting(Operation.KNEAD, 4, 0, CW), 20_000L),
+            Phase(Setting.rest(CW), 10_000L),
+        ),
+        totalMs = durationMs,
+        cyclic = true,
+    )
+
+    /** Pétrir pâte liquide (cycle du Smart, y2.i) : rotation continue à vitesse 4 en sens normal. */
+    fun kneadLiquid(durationMs: Long = 60_000L) = JobSpec(
+        kind = JobKind.KNEAD,
+        label = JobKind.KNEAD.label,
+        phases = listOf(Phase(Setting(Operation.KNEAD, 4, 0, CW), durationMs)),
+        totalMs = durationMs,
+        cyclic = false,
+    )
+
+    /**
+     * Prélavage intensif (6 min) : trempage chaud à 40 °C (vitesse 1) puis rinçage rapide
+     * (25 s vit. 10, 15 s vit. 3 inverse, 25 s vit. 10, sans chauffe). Respecte SafetyPolicy.
+     */
+    fun intensiveClean() = JobSpec(
+        kind = JobKind.MANUAL,
+        label = tr("Prélavage intensif"),
+        phases = listOf(
+            Phase(Setting(Operation.STANDARD, 1, TemperatureTable.current.levelAtMost(40), CW), 291_000L),
+            Phase(Setting(Operation.STANDARD, 10, 0, CW), 25_000L),
+            Phase(Setting.rest(CW), 2_000L),
+            Phase(Setting(Operation.STANDARD, 3, 0, CCW), 15_000L),
+            Phase(Setting.rest(CCW), 2_000L),
+            Phase(Setting(Operation.STANDARD, 10, 0, CW), 25_000L),
+        ),
+        totalMs = 360_000L,
+        cyclic = false,
+    )
+
     /** Préchauffage vapeur : 10 min à 120 °C (comme l'appli Monsieur Cuisine Smart). */
     const val STEAM_PREHEAT_MS = 10 * 60_000L
 
