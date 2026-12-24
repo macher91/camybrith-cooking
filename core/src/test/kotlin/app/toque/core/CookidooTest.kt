@@ -219,4 +219,119 @@ class CookidooTest {
             TemperatureTable.current = saved
         }
     }
+
+    @Test
+    fun polskiThermomix() {
+        val chop = one("15 sek./obr. 7")
+        assertEquals(StepProgram.MANUAL, chop.program)
+        assertEquals(15, chop.seconds)
+        assertEquals(7, chop.speed)
+
+        val rev = one("10 min./100°C/obroty wsteczne/obr. 1")
+        assertEquals(600, rev.seconds)
+        assertEquals(100, rev.tempC)
+        assertTrue(rev.reverse)
+        assertEquals(1, rev.speed)
+
+        val spoon = one("5 min./95°C/obr. łyżka")
+        assertEquals(1, spoon.speed)
+        assertTrue(spoon.reverse)
+
+        val knead = Cookidoo.convert("Interwał/2 min. 30 sek.")
+        assertEquals(listOf(120, 30), knead.machines.map { it.seconds })
+        assertTrue(knead.machines.all { it.program == StepProgram.KNEAD })
+
+        val steam = one("20 min./Varoma/obr. 1")
+        assertEquals(StepProgram.STEAM, steam.program)
+        assertEquals(1200, steam.seconds)
+
+        val turbo = one("Turbo/2 sek./3 razy")
+        assertEquals(StepProgram.TURBO, turbo.program)
+        assertEquals(3, turbo.pulses)
+
+        val blend = one("Miksowanie/1 min.")
+        assertEquals(StepProgram.PUREE, blend.program)
+        assertEquals(60, blend.seconds)
+
+        val whiskStep = Cookidoo.steps("Załóż motylek i ubijaj <nobr>3 min./obr. 5</nobr>.").single()
+        assertEquals(Accessory.WHISK, whiskStep.machine!!.accessory)
+        assertEquals(4, whiskStep.machine!!.speed)
+    }
+
+    @Test
+    fun niemieckiIAngielskiThermomix() {
+        val de = one("15 Sek./Stufe 8")
+        assertEquals(15, de.seconds)
+        assertEquals(8, de.speed)
+
+        val en = one("6 min/100°C/reverse/speed 2")
+        assertEquals(360, en.seconds)
+        assertEquals(100, en.tempC)
+        assertTrue(en.reverse)
+        assertEquals(2, en.speed)
+    }
+
+    @Test
+    fun parseApiRecipeWithAutoWeigh() {
+        val json = """{
+          "id": "r907015",
+          "title": "Kokos Pralinen",
+          "difficulty": "easy",
+          "times": [{"type":"activeTime","quantity":{"value":900}},{"type":"totalTime","quantity":{"value":1800}}],
+          "servingSize": {"quantity":{"value":20},"unitNotation":"Stück"},
+          "categories": [{"title":"Desserts"}],
+          "tags": [{"name":"Vegetarisch"}],
+          "descriptiveAssets": [{"landscape":"https://assets.tmecosys.com/image/upload/{transformation}/img/test.jpg"}],
+          "recipeIngredientGroups": [{"title":"","recipeIngredients":[
+            {"quantity":{"value":200},"unitNotation":"g","ingredientNotation":"Kokosraspeln","preparation":""},
+            {"quantity":{"from":40,"to":60},"unitNotation":"g","ingredientNotation":"Butter","preparation":"in Stücken"}
+          ]}],
+          "recipeStepGroups": [{"title":"","recipeSteps":[
+            {"title":"1","formattedText":"<NOBR>200 g Kokosraspeln</NOBR> in den Mixtopf geben und <nobr>15 Sek./Stufe 8</nobr> zerkleinern."},
+            {"title":"2","formattedText":"<NOBR>50 g Butter</NOBR> zugeben (ca. Ø 1 cm)."}
+          ]}],
+          "additionalInformation": [{"content":"Kühl aufbewahren."}]
+        }"""
+        val res = Cookidoo.parseApiRecipe(Json.parse(json) as Map<String, Any?>)!!
+        assertEquals("tm-r907015", res.recipe.id)
+        assertEquals("https://assets.tmecosys.com/image/upload/t_web_rdp_recipe_584x480_1_5x/img/test.jpg", res.imageUrl)
+        assertEquals(20, res.recipe.servings)
+        assertEquals(15, res.recipe.prepMinutes)
+        assertEquals(30, res.recipe.totalMinutes)
+        assertEquals("40-60", res.recipe.allIngredients[1].qty)
+        assertEquals(3, res.recipe.steps.size)
+        assertEquals(Weigh("Kokosraspeln", 200), res.recipe.steps[0].weigh)
+        assertEquals(15, res.recipe.steps[1].machine!!.seconds)
+        assertEquals(8, res.recipe.steps[1].machine!!.speed)
+        assertEquals(Weigh("Butter", 50), res.recipe.steps[2].weigh)
+        assertTrue("Cookidoo" in res.recipe.tags)
+        assertTrue(res.recipe.notes.contains("Kühl aufbewahren."))
+    }
+
+    @Test
+    fun parseCustomApiRecipeWithInlineSettings() {
+        val json = """{
+          "recipeId": "01ABC",
+          "recipeContent": {
+            "name": "Zupa krem",
+            "prepTime": 600,
+            "totalTime": "PT30M",
+            "yield": {"value": 4, "unitText": "portion"},
+            "ingredients": [{"type":"INGREDIENT","text":"500 g wody"}],
+            "instructions": [
+              {"type":"STEP","text":"Dodać cebulę i rozdrobnić: 4 sek./obr. 5."},
+              {"type":"STEP","text":"Gotować: 14 min./Varoma/obr. 2."}
+            ]
+          }
+        }"""
+        val res = Cookidoo.parseCustomApiRecipe(Json.parse(json) as Map<String, Any?>)!!
+        assertEquals("tm-c-01ABC", res.recipe.id)
+        assertEquals(10, res.recipe.prepMinutes)
+        assertEquals(30, res.recipe.totalMinutes)
+        assertEquals(4, res.recipe.servings)
+        assertEquals(4, res.recipe.steps[0].machine!!.seconds)
+        assertEquals(5, res.recipe.steps[0].machine!!.speed)
+        assertEquals(StepProgram.STEAM, res.recipe.steps[1].machine!!.program)
+        assertEquals(840, res.recipe.steps[1].machine!!.seconds)
+    }
 }

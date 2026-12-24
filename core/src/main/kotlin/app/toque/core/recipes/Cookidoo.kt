@@ -1,6 +1,8 @@
 package app.toque.core.recipes
 
 import app.toque.core.i18n.tr
+import app.toque.core.json.double
+import app.toque.core.json.int
 import app.toque.core.json.list
 import app.toque.core.json.obj
 import app.toque.core.json.str
@@ -9,6 +11,7 @@ import app.toque.core.machine.Limits
 import app.toque.core.machine.TemperatureTable
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Recettes personnelles écrites pour un Thermomix (fichier data.json, format décrit dans
@@ -44,6 +47,297 @@ object Cookidoo {
     private const val SPOON = ''
     private const val DOUGH = ''
     private const val BLEND = ''
+
+    private val REVERSE_WORDS = setOf(
+        "sens inverse", "obroty wsteczne", "obr. wsteczne", "wstecz", "linkslauf", "reverse", "giro inverso",
+    )
+    private val WHISK_WORDS = listOf(
+        "fouet", "motylek", "motylka", "motylkiem", "motylku",
+        "rühraufsatz", "schmetterling", "butterfly", "whisk", "mariposa",
+    )
+    private val SPEED_PREFIX = Regex("^(?:vitesse|obr\\.?|obroty|stufe|speed|vel\\.?|velocidad)\\b(.*)$")
+    private val PULSES_SUFFIX = Regex("^(.+?)\\s*(?:fois|razy|raz|mal|times|veces)$")
+    private val NOBR_UPPER = Regex("<NOBR>(.*?)</NOBR>", RegexOption.DOT_MATCHES_ALL)
+    private val NOBR_WEIGH = Regex(
+        "^(\\d+(?:[.,]\\d+)?|\\d+\\s*/\\s*\\d+|½|¼|¾)(?:\\s*-\\s*(?:\\d+(?:[.,]\\d+)?))?\\s*(kg|g|gr|ml|cl|dl|l)\\b\\s*(.*)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INLINE_SETTING = Regex(
+        "\\b(?:\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?\\s*(?:h|godz\\.?|std\\.?|hr?|min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)\\s*){1,2}" +
+            "(?:/\\s*(?:varoma|\\d+(?:[.,]\\d+)?\\s*°\\s*c|sens inverse|obroty wsteczne|obr\\.?\\s*wsteczne|wstecz|linkslauf|reverse|giro inverso|$REVERSE|" +
+            "(?:vitesse|obr\\.?|obroty|stufe|speed|vel\\.?|velocidad)\\s*(?:\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?|$SPOON|mijot\\w*|łyżk\\w*|lyzk\\w*|sanft\\w*|soft|spoon|cuchara)))+",
+        RegexOption.IGNORE_CASE,
+    )
+
+    data class ApiRecipeResult(val recipe: Recipe, val imageUrl: String?)
+
+    fun imageUrlFromAssets(assets: List<Any?>, thumbnail: Boolean = false): String? {
+        val transform = if (thumbnail) "t_web_shared_recipe_221x240" else "t_web_rdp_recipe_584x480_1_5x"
+        for (item in assets) {
+            val m = item as? Map<*, *> ?: continue
+            val raw = m.obj().let { it.str("landscape") ?: it.str("square") ?: it.str("portrait") }
+            if (!raw.isNullOrBlank()) return raw.replace("{transformation}", transform)
+        }
+        return null
+    }
+
+    fun parseApiRecipe(m: Map<String, Any?>): ApiRecipeResult? {
+        val sourceId = m.str("id")?.trim().orEmpty()
+        val title = clean(m.str("title").orEmpty())
+        if (sourceId.isEmpty() || title.isEmpty()) return null
+        val id = ID_PREFIX + sourceId
+
+        val groups = ArrayList<IngredientGroup>()
+        val flatIngredients = ArrayList<Ingredient>()
+        for (gRaw in m["recipeIngredientGroups"].list()) {
+            val g = gRaw.obj()
+            val gTitle = clean(g.str("title").orEmpty())
+            val items = ArrayList<Ingredient>()
+            for (iRaw in g["recipeIngredients"].list()) {
+                val i = iRaw.obj()
+                val name = clean(i.str("ingredientNotation") ?: i.str("title").orEmpty())
+                if (name.isEmpty()) continue
+                val qObj = (i["quantity"] as? Map<*, *>)?.obj()
+                val qty = when {
+                    qObj == null -> ""
+                    qObj["value"] != null -> formatQty(qObj.double("value"))
+                    qObj["from"] != null && qObj["to"] != null -> "${formatQty(qObj.double("from"))}-${formatQty(qObj.double("to"))}"
+                    qObj["from"] != null -> formatQty(qObj.double("from"))
+                    else -> ""
+                }
+                val unit = clean(i.str("unitNotation").orEmpty())
+                val note = clean(i.str("preparation").orEmpty()).trimStart(',', ' ').trim()
+                val ing = Ingredient(qty, unit, name, note)
+                items += ing
+                flatIngredients += ing
+            }
+            if (items.isNotEmpty()) groups += IngredientGroup(gTitle, items)
+        }
+
+        val steps = ArrayList<Step>()
+        var thermomix = false
+        for (sgRaw in m["recipeStepGroups"].list()) {
+            val sg = sgRaw.obj()
+            val sgTitle = clean(sg.str("title").orEmpty())
+            if (sgTitle.isNotEmpty()) steps += Step("$sgTitle :")
+            for (sRaw in sg["recipeSteps"].list()) {
+                val sObj = sRaw.obj()
+                val html = sObj.str("formattedText") ?: sObj.str("text").orEmpty()
+                if (html.isBlank()) continue
+                if (SETTING.containsMatchIn(html)) thermomix = true
+                steps += apiStepTextToSteps(html, flatIngredients)
+            }
+        }
+
+        var prepMinutes = 0
+        var totalMinutes = 0
+        for (tRaw in m["times"].list()) {
+            val tObj = tRaw.obj()
+            val secs = (tObj["quantity"] as? Map<*, *>)?.obj()?.int("value") ?: 0
+            val mins = if (secs > 0) (secs + 30) / 60 else 0
+            when (tObj.str("type")) {
+                "activeTime", "prepTime" -> prepMinutes = mins
+                "totalTime" -> totalMinutes = mins
+            }
+        }
+        val servings = ((m["servingSize"] as? Map<*, *>)?.obj()?.get("quantity") as? Map<*, *>)?.obj()?.int("value") ?: 0
+        val category = m["categories"].list().firstOrNull()?.let { clean(it.obj().str("title").orEmpty()) }.orEmpty()
+        val tags = (m["tags"].list().mapNotNull { it.obj().str("name")?.trim() } +
+            listOf("Cookidoo") + if (thermomix) listOf("Thermomix") else emptyList())
+            .filter { it.isNotEmpty() }.distinct()
+        val difficulty = when (m.str("difficulty")?.lowercase()) {
+            "medium" -> 2
+            "advanced", "hard" -> 3
+            else -> 1
+        }
+        val extraInfo = m["additionalInformation"].list()
+            .mapNotNull { clean(it.obj().str("content").orEmpty()).takeIf { s -> s.isNotEmpty() } }
+        val notes = buildNotes(thermomix, steps, extraInfo)
+        val imageUrl = imageUrlFromAssets(m["descriptiveAssets"].list(), thumbnail = false)
+        val recipe = Recipe(
+            id = id,
+            title = title,
+            category = category,
+            tags = tags,
+            servings = servings,
+            prepMinutes = prepMinutes,
+            totalMinutes = totalMinutes,
+            difficulty = difficulty,
+            ingredients = groups,
+            steps = steps,
+            source = RecipeSource.IMPORTED,
+            image = imageName(id),
+            notes = notes,
+        )
+        return ApiRecipeResult(recipe, imageUrl)
+    }
+
+    fun parseCustomApiRecipe(m: Map<String, Any?>): ApiRecipeResult? {
+        val rawId = (m.str("recipeId") ?: m.str("id"))?.trim().orEmpty()
+        val content = (m["recipeContent"] as? Map<*, *>)?.obj() ?: return null
+        val title = clean(content.str("name").orEmpty())
+        if (rawId.isEmpty() || title.isEmpty()) return null
+        val id = ID_PREFIX + "c-" + rawId
+
+        val rawIngredients = content["recipeIngredient"].list().mapNotNull { it as? String }
+            .ifEmpty {
+                content["ingredients"].list().mapNotNull { e ->
+                    when (e) {
+                        is String -> e
+                        is Map<*, *> -> e.obj().str("text")
+                        else -> null
+                    }
+                }
+            }
+        val ingredients = rawIngredients.map { clean(it) }.filter { it.isNotEmpty() }.map { ingredient(it) }
+
+        val rawSteps = content["recipeInstructions"].list().mapNotNull { e ->
+            when (e) {
+                is String -> e
+                is Map<*, *> -> e.obj().str("text")
+                else -> null
+            }
+        }.ifEmpty {
+            content["instructions"].list().mapNotNull { e ->
+                when (e) {
+                    is String -> e
+                    is Map<*, *> -> e.obj().str("text")
+                    else -> null
+                }
+            }
+        }
+        val steps = ArrayList<Step>()
+        var thermomix = false
+        for (raw in rawSteps) {
+            val wrapped = wrapInlineSettings(raw)
+            if (SETTING.containsMatchIn(wrapped)) thermomix = true
+            steps += apiStepTextToSteps(wrapped, ingredients)
+        }
+
+        val prepMinutes = parseCustomMinutes(content["prepTime"])
+        val totalMinutes = parseCustomMinutes(content["totalTime"])
+        val yieldVal = (content["recipeYield"] ?: content["yield"])
+        val servings = when (yieldVal) {
+            is Number -> yieldVal.toInt()
+            is String -> servings(yieldVal)
+            is Map<*, *> -> yieldVal.obj().int("value")
+            else -> 0
+        }
+        val hints = when (val h = content["hints"]) {
+            is String -> h.lines().map { clean(it) }.filter { it.isNotEmpty() }
+            is List<*> -> h.mapNotNull { (it as? String)?.let { s -> clean(s) }?.takeIf { s -> s.isNotEmpty() } }
+            else -> emptyList()
+        }
+        val imageRaw = content.str("image")
+        val imageUrl = imageRaw?.replace("{transformation}", "t_web_rdp_recipe_584x480_1_5x")
+        val tags = (listOf("Cookidoo") + if (thermomix) listOf("Thermomix") else emptyList()).distinct()
+        val recipe = Recipe(
+            id = id,
+            title = title,
+            category = tr("Mes recettes"),
+            tags = tags,
+            servings = servings,
+            prepMinutes = prepMinutes,
+            totalMinutes = totalMinutes,
+            ingredients = if (ingredients.isEmpty()) emptyList() else listOf(IngredientGroup("", ingredients)),
+            steps = steps,
+            source = RecipeSource.IMPORTED,
+            image = imageName(id),
+            notes = buildNotes(thermomix, steps, hints),
+        )
+        return ApiRecipeResult(recipe, imageUrl)
+    }
+
+    private fun parseCustomMinutes(v: Any?): Int = when (v) {
+        is Number -> if (v.toInt() > 0) (v.toInt() + 30) / 60 else 0
+        is String -> minutes(v)
+        else -> 0
+    }
+
+    private fun formatQty(v: Double): String {
+        if (v == v.toLong().toDouble()) return v.toLong().toString()
+        return String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+    }
+
+    private fun buildNotes(thermomix: Boolean, steps: List<Step>, extra: List<String> = emptyList()): String {
+        val review = steps.count { it.needsReview }
+        val manual = steps.count { it.text.contains(MANUAL_MARK) }
+        return listOfNotNull(
+            if (thermomix) tr("Recette Thermomix adaptée automatiquement pour le Monsieur Cuisine Smart.") else null,
+            when {
+                review > 1 -> tr("%d réglages sont à vérifier.", review)
+                review == 1 -> tr("1 réglage est à vérifier.")
+                else -> null
+            },
+            when {
+                manual > 1 -> tr("%d étapes sont à régler à la main.", manual)
+                manual == 1 -> tr("1 étape est à régler à la main.")
+                else -> null
+            },
+        ).plus(extra).joinToString(" ")
+    }
+
+    fun wrapInlineSettings(text: String): String {
+        if (SETTING.containsMatchIn(text)) return text
+        return INLINE_SETTING.replace(text) { m -> "<nobr>${m.value.trim()}</nobr>" }
+    }
+
+    fun extractNobrWeighs(html: String, ingredients: List<Ingredient> = emptyList()): List<Weigh> {
+        val out = ArrayList<Weigh>()
+        for (tag in NOBR_UPPER.findAll(html)) {
+            val inner = clean(tag.groupValues[1])
+            if (inner.contains('Ø') || inner.contains("°C", ignoreCase = true) || inner.contains("cm", ignoreCase = true) || inner.contains("mm", ignoreCase = true)) continue
+            val m = NOBR_WEIGH.find(inner) ?: continue
+            val amount = parseWeighNumber(m.groupValues[1]) ?: continue
+            val unit = QtyUnit.of(m.groupValues[2]) ?: continue
+            if (amount <= 0.0) continue
+            var label = m.groupValues[3].trim().replace(Regex("^(?:de\\s+|d['’]\\s*|du\\s+|des\\s+|of\\s+)"), "").trim()
+            if (label.isNotEmpty()) {
+                val matchIng = ingredients.firstOrNull { ing ->
+                    val n = Ingredients.norm(ing.name)
+                    val l = Ingredients.norm(label)
+                    n.isNotEmpty() && l.isNotEmpty() && (l.startsWith(n) || n.startsWith(l))
+                }
+                if (matchIng != null && matchIng.name.length > label.length) label = matchIng.name
+            }
+            val density = if (unit.volume) Ingredients.lookup(label)?.density ?: 1.0 else 1.0
+            val grams = (unit.base(amount) * density).roundToInt()
+            if (grams in 1..5000) out += Weigh(label, grams)
+        }
+        return out
+    }
+
+    private fun parseWeighNumber(s: String): Double? {
+        val t = s.replace(" ", "")
+        return when {
+            t == "½" -> 0.5
+            t == "¼" -> 0.25
+            t == "¾" -> 0.75
+            t.contains('/') -> {
+                val (a, b) = t.split('/')
+                val n = a.toDoubleOrNull()
+                val d = b.toDoubleOrNull()
+                if (n == null || d == null || d == 0.0) null else n / d
+            }
+            else -> t.replace(',', '.').toDoubleOrNull()
+        }
+    }
+
+    fun apiStepTextToSteps(formattedText: String, ingredients: List<Ingredient> = emptyList()): List<Step> {
+        val weighs = extractNobrWeighs(formattedText, ingredients)
+        val converted = steps(formattedText)
+        if (weighs.isEmpty()) return converted
+        if (weighs.size == 1 && converted.size == 1 && converted[0].machine == null) {
+            return listOf(converted[0].copy(weigh = weighs[0]))
+        }
+        val out = ArrayList<Step>(weighs.size + converted.size)
+        for (w in weighs) {
+            val label = if (w.label.isEmpty()) tr("Peser %d g", w.grams) else tr("Peser %d g de %s", w.grams, w.label)
+            out += Step(label, weigh = w)
+        }
+        out += converted
+        return out
+    }
 
     /** Fichier « data.json » : liste d'objets avec un identifiant et une recette schema.org (« schema »). */
     fun isExport(root: Any?): Boolean {
@@ -192,7 +486,7 @@ object Cookidoo {
             }
             // Une phrase avec réglage : on clôt l'étape en cours si elle a déjà le sien.
             if (conv != null) flush()
-            val whisk = s.contains("fouet", ignoreCase = true)
+            val whisk = WHISK_WORDS.any { s.contains(it, ignoreCase = true) }
             var from = 0
             for ((k, match) in settings.withIndex()) {
                 val c = convert(match.groupValues[1], whisk)
@@ -261,16 +555,25 @@ object Cookidoo {
         var pulses: IntRange? = null
         for (p0 in parts) {
             val p = p0.lowercase()
+            val speedMatch = SPEED_PREFIX.find(p)
+            val pulseMatch = PULSES_SUFFIX.find(p)
             when {
-                p == REVERSE.toString() || p == "sens inverse" -> reverse = true
-                p.startsWith("pétrin") || p.startsWith("petrin") || p.contains(DOUGH) -> dough = true
-                p.startsWith("mixage") || p.contains(BLEND) -> blend = true
+                p == REVERSE.toString() || p in REVERSE_WORDS -> reverse = true
+                p.contains(DOUGH) || p.startsWith("pétrin") || p.startsWith("petrin") ||
+                    p.startsWith("interwał") || p.startsWith("interwal") || p.startsWith("ciasto") ||
+                    p.startsWith("teig") || p.startsWith("dough") || p.startsWith("espiga") || p.startsWith("amasado") -> dough = true
+                p.contains(BLEND) || p.startsWith("mixage") || p.startsWith("miksowanie") ||
+                    p.startsWith("pürieren") || p.startsWith("puerieren") || p.startsWith("blend") || p.startsWith("triturar") -> blend = true
                 p == "turbo" -> turbo = true
                 p == "varoma" -> varoma = true
-                p.endsWith("°c") -> tempC = p.removeSuffix("°c").trim().replace(',', '.').toDoubleOrNull()?.toInt() ?: 0
-                p.startsWith("vitesse") -> {
-                    val v = p.removePrefix("vitesse").trim()
-                    if (v.isEmpty() || v.contains(SPOON) || v.startsWith("mijot")) spoon = true
+                p.endsWith("°c") || p.endsWith("° c") ->
+                    tempC = p.replace(Regex("°\\s*c$"), "").trim().replace(',', '.').toDoubleOrNull()?.toInt() ?: 0
+                speedMatch != null -> {
+                    val v = speedMatch.groupValues[1].trim().trimStart(':').trim()
+                    if (v.isEmpty() || v.contains(SPOON) || v.startsWith("mijot") ||
+                        v.startsWith("łyżk") || v.startsWith("lyzk") || v.startsWith("sanft") ||
+                        v.startsWith("soft") || v.startsWith("spoon") || v.startsWith("cuchara")
+                    ) spoon = true
                     else {
                         // « vitesse 5-10 » : monter progressivement ; le Smart démarre doucement tout seul.
                         val r = range(v)
@@ -278,7 +581,7 @@ object Cookidoo {
                         if (r != null && r.start != r.endInclusive) progressive = true
                     }
                 }
-                p.endsWith("fois") -> pulses = range(p.removeSuffix("fois"))?.let { it.start.toInt()..it.endInclusive.toInt() }
+                pulseMatch != null -> pulses = range(pulseMatch.groupValues[1])?.let { it.start.toInt()..it.endInclusive.toInt() }
                 else -> duration(p)?.let { seconds = it }
             }
         }
@@ -386,11 +689,15 @@ object Cookidoo {
         return p.first()!!..p.last()!!
     }
 
-    /** « 15-30 sec », « 1 min 30 sec », « 25-30 min », « 1 h 30 min », « 0.5 sec ». */
+    /** « 15-30 sec », « 1 min 30 sec », « 25-30 min », « 1 h 30 min », « 0.5 sec », « 15 sek. », « 1 godz. 20 min ». */
     fun duration(s: String): IntRange? {
         val t = s.lowercase().replace(',', '.').trim()
-        val m = Regex("^(?:(\\d+(?:\\.\\d+)?)\\s*-\\s*)?(\\d+(?:\\.\\d+)?)\\s*(h|min|sec|s)\\b(?:\\s*(\\d+)\\s*(min|sec|s)\\b)?$").find(t) ?: return null
-        fun unit(u: String) = when (u) { "h" -> 3600.0; "min" -> 60.0; else -> 1.0 }
+        val m = Regex("^(?:(\\d+(?:\\.\\d+)?)\\s*-\\s*)?(\\d+(?:\\.\\d+)?)\\s*(godz\\.?|std\\.?|hr?|min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)\\b(?:\\s*(\\d+)\\s*(min\\.?|sec\\.?|sek\\.?|seg\\.?|s\\.?)\\b)?").find(t) ?: return null
+        fun unit(u: String) = when {
+            u.startsWith("h") || u.startsWith("godz") || u.startsWith("std") -> 3600.0
+            u.startsWith("min") -> 60.0
+            else -> 1.0
+        }
         val u = unit(m.groupValues[3])
         val extra = m.groupValues[4].toIntOrNull()?.let { it * unit(m.groupValues[5]) } ?: 0.0
         val hi = m.groupValues[2].toDouble() * u + extra
@@ -410,6 +717,9 @@ object Cookidoo {
 
     private val UNITS = listOf(
         "c. à soupe", "c. à café", "c.à.s.", "c.à.c.", "cuil. à soupe", "cuil. à café",
+        "łyżeczki", "łyżeczka", "łyżeczek", "łyżki", "łyżka", "łyżek",
+        "szczypty", "szczypta", "ząbków", "ząbki", "ząbek", "plastry", "plaster", "opakowania", "opakowanie",
+        "el", "tl", "stück", "tbsp", "tsp",
         "kg", "g", "ml", "cl", "dl", "l", "pincées", "pincée", "gousses", "gousse", "brins", "brin",
         "tranches", "tranche", "feuilles", "feuille", "boîtes", "boîte", "sachets", "sachet", "filet", "noix", "botte",
     )
@@ -444,7 +754,7 @@ object Cookidoo {
     }
 
     fun servings(yield: String?): Int {
-        val m = Regex("^(\\d+)\\s*(portions?|parts?|personnes?|pièces?)").find(yield.orEmpty().trim()) ?: return 0
+        val m = Regex("^(\\d+)\\s*(?:portions?|parts?|personnes?|pièces?|porcj[aei]|sztuk[ai]?|szt\\.?|Portionen?|servings?|raciones?)", RegexOption.IGNORE_CASE).find(yield.orEmpty().trim()) ?: return 0
         return m.groupValues[1].toIntOrNull() ?: 0
     }
 

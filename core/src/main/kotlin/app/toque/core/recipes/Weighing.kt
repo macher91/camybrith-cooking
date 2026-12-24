@@ -164,6 +164,27 @@ object Ingredients {
         e("ketchup", 0xFFB92E22),
         e("pesto", 0xFF5E8A3A),
         e("gelatine|agar agar", 0xFFF3EDE0),
+        // Aliases PL / DE / EN (Cookidoo)
+        e("woda|water|wasser", 0xFF5DA9DD, 1.0, true),
+        e("mleko|mleka|milk|milch", 0xFFF4EEDF, 1.03, true),
+        e("smietana|smietanka|smietany|smietanki|cream|sahne", 0xFFF5ECD6, 1.0, true),
+        e("maslo|masla|butter", 0xFFF2D36B, 0.91),
+        e("olej|oleju|oil", 0xFFE8C653, 0.92, true),
+        e("oliwa|oliwy", 0xFFB5A13A, 0.91, true),
+        e("miod|miodu|honey", 0xFFE0A526, 1.42, true),
+        e("maka|maki|maka pszenna|maka ziemniaczana|flour|mehl", 0xFFF4EFE4, 0.55),
+        e("cukier|cukru|cukier puder|sugar|zucker", 0xFFF7F5EF, 0.85),
+        e("sol|soli", 0xFFF2F2F0, 1.2),
+        e("ryz|ryzu", 0xFFEFE7D2, 0.85),
+        e("cebula|cebule|cebuli", 0xFFE3CFB4),
+        e("czosnek|czosnku", 0xFFEFE7D6),
+        e("pomidor|pomidory|pomidorow", 0xFFD9432F),
+        e("czekolada|czekolady", 0xFF5A3A26),
+        e("kakao", 0xFF6B4430),
+        e("jogurt|jogurtu", 0xFFF6F3EC, 1.03),
+        e("jajko|jajka|jajek", 0xFFF2B83B, 1.03),
+        e("ser|sera", 0xFFF0D27A),
+        e("kokosraspeln", 0xFFF3EEE6),
     )
 
     /** Mots qui ne disent rien de l'ingrédient (on les ignore pour comparer). */
