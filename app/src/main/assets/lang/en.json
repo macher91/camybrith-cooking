@@ -58,7 +58,6 @@
   "Autre": "Other",
   "Autre erreur de la base": "Other motor base error",
   "Autre source : les recettes déjà présentes dans l'appli d'origine du robot (remplacent celles du site).": "Other source: the recipes already in the robot's stock app (they replace the website's).",
-  "Autres programmes": "More programs",
   "Avec le fouet, vitesse %d maximum": "With the whisk, speed %d maximum",
   "Avis": "Reviews",
   "Avis indisponibles (pas de connexion ?)": "Reviews unavailable (no connection?)",
@@ -742,5 +741,11 @@
   "Oui, préchauffer": "Yes, please preheat",
   "Non, sans préchauffer": "No, start without preheating",
   "Activer le serveur MCP": "Enable MCP server",
-  "Serveur MCP : %s (même clé d'accès)": "MCP server: %s (same access key)"
+  "Serveur MCP : %s (même clé d'accès)": "MCP server: %s (same access key)",
+  "Tous les programmes": "All programs",
+  "Favoris : %d / %d": "Favourites: %d / %d",
+  "3 programmes favoris maximum": "3 favourite programs maximum",
+  "Aucun programme favori.\nTouchez l'étoile dans « Tous les programmes » (3 maximum).": "No favourite programs.\nTap a star in \"All programs\" (3 maximum).",
+  "Ajouter aux favoris": "Add to favourites",
+  "Retirer des favoris": "Remove from favourites"
 }

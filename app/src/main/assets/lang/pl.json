@@ -58,7 +58,6 @@
   "Autre": "Inne",
   "Autre erreur de la base": "Inny błąd bazy silnika",
   "Autre source : les recettes déjà présentes dans l'appli d'origine du robot (remplacent celles du site).": "Inne źródło: przepisy dostępne lokalnie w oryginalnej aplikacji robota (zastępują te pobrane ze strony).",
-  "Autres programmes": "Więcej programów",
   "Avec le fouet, vitesse %d maximum": "Z mieszadłem: maksymalna prędkość %d",
   "Avis": "Opinie",
   "Avis indisponibles (pas de connexion ?)": "Opinie niedostępne (brak połączenia?)",
@@ -742,5 +741,11 @@
   "Oui, préchauffer": "Tak, nagrzej",
   "Non, sans préchauffer": "Nie, bez nagrzewania",
   "Activer le serveur MCP": "Włącz serwer MCP",
-  "Serveur MCP : %s (même clé d'accès)": "Serwer MCP: %s (ten sam klucz dostępu)"
+  "Serveur MCP : %s (même clé d'accès)": "Serwer MCP: %s (ten sam klucz dostępu)",
+  "Tous les programmes": "Wszystkie programy",
+  "Favoris : %d / %d": "Ulubione: %d / %d",
+  "3 programmes favoris maximum": "Maksymalnie 3 ulubione programy",
+  "Aucun programme favori.\nTouchez l'étoile dans « Tous les programmes » (3 maximum).": "Brak ulubionych programów.\nDotknij gwiazdki w „Wszystkie programy” (maks. 3).",
+  "Ajouter aux favoris": "Dodaj do ulubionych",
+  "Retirer des favoris": "Usuń z ulubionych"
 }

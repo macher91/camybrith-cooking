@@ -58,7 +58,6 @@
   "Autre": "Otro",
   "Autre erreur de la base": "Otro error de la base",
   "Autre source : les recettes déjà présentes dans l'appli d'origine du robot (remplacent celles du site).": "Otra fuente: las recetas que ya están en la app original del robot (sustituyen a las del sitio web).",
-  "Autres programmes": "Más programas",
   "Avec le fouet, vitesse %d maximum": "Con las varillas, velocidad %d como máximo",
   "Avis": "Opiniones",
   "Avis indisponibles (pas de connexion ?)": "Opiniones no disponibles (¿sin conexión?)",
@@ -742,5 +741,11 @@
   "Oui, préchauffer": "Sí, precalentar",
   "Non, sans préchauffer": "No, iniciar sin precalentar",
   "Activer le serveur MCP": "Activar el servidor MCP",
-  "Serveur MCP : %s (même clé d'accès)": "Servidor MCP: %s (misma clave de acceso)"
+  "Serveur MCP : %s (même clé d'accès)": "Servidor MCP: %s (misma clave de acceso)",
+  "Tous les programmes": "Todos los programas",
+  "Favoris : %d / %d": "Favoritos: %d / %d",
+  "3 programmes favoris maximum": "Máximo 3 programas favoritos",
+  "Aucun programme favori.\nTouchez l'étoile dans « Tous les programmes » (3 maximum).": "Sin programas favoritos.\nToque una estrella en «Todos los programas» (máximo 3).",
+  "Ajouter aux favoris": "Añadir a favoritos",
+  "Retirer des favoris": "Quitar de favoritos"
 }

@@ -5,36 +5,43 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.toque.Prefs
 import app.toque.core.i18n.tr
 import app.toque.core.machine.Snapshot
-import app.toque.core.smart.SmartProgram
 import app.toque.ui.Icon
 import app.toque.ui.MainActivity
+import app.toque.ui.ProgressLine
 import app.toque.ui.Screen
+import app.toque.ui.Section
 import app.toque.ui.Ui
 import app.toque.ui.accelerateOnHold
 import app.toque.ui.tap
 
 /**
- * Programmes propres au Monsieur Cuisine Smart (mixer, smoothie, chauffer l'eau, mijoter,
- * sous-vide, fermenter, riz, œufs, prélavage), reproduits d'après l'appli d'origine.
- * L'utilisateur choisit la durée et, quand c'est possible, la température.
+ * Grille unifiée de tous les programmes (classiques + Smart), avec cartes de hauteur identique
+ * et étoiles permettant de choisir jusqu'à 3 programmes favoris pour l'écran principal Programmes.
  */
 class SmartProgramsScreen(a: MainActivity) : Screen(a) {
-    override val title = tr("Autres programmes")
-    override val section = app.toque.ui.Section.PROGRAMS
+    override val title = tr("Tous les programmes")
+    override val section = Section.PROGRAMS
+    override val subtitle: String
+        get() = tr("Favoris : %d / %d", a.prefs.favoritePrograms.size, Prefs.MAX_FAVORITE_PROGRAMS)
 
-    private class Item(val p: SmartProgram) {
-        var seconds = p.defaultS
-        var celsius = p.defaultC
+    private class Item(val entry: ProgramEntry) {
+        var seconds = entry.defaultS
+        var celsius = entry.defaultC
         lateinit var duration: TextView
         lateinit var finish: TextView
         var temperature: TextView? = null
         lateinit var card: LinearLayout
         lateinit var start: View
+        lateinit var starBox: FrameLayout
+        lateinit var starIcon: Icon
     }
 
-    private val items = SmartProgram.values().map { Item(it) }
+    private val items = ProgramCatalog.all().map { Item(it) }
+    private var water: ProgressLine? = null
+    private var waterText: TextView? = null
     private var selected = 0
 
     override fun build(): View {
@@ -44,46 +51,93 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
         for ((i, it) in items.withIndex()) {
             if (i % 3 == 0) {
                 row = Ui.horizontal(c, Gravity.TOP)
-                list.addView(row, Ui.lp(t = if (i == 0) 0 else 14))
+                list.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP, t = if (i == 0) 0 else 14))
             }
-            row!!.addView(card(i, it), LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { if (i % 3 < 2) rightMargin = Ui.u(14) })
+            row!!.addView(
+                card(i, it),
+                LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { if (i % 3 < 2) rightMargin = Ui.u(14) },
+            )
         }
-        // Rangée incomplète : cases vides pour garder la largeur des cartes.
         val rest = (3 - items.size % 3) % 3
-        repeat(rest) { k -> row!!.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { if (k < rest - 1) rightMargin = Ui.u(14) }) }
+        repeat(rest) { k ->
+            row!!.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { if (k < rest - 1) rightMargin = Ui.u(14) })
+        }
         refresh()
         return Ui.scroll(c, list)
     }
 
     private fun card(i: Int, item: Item): LinearLayout {
-        val p = item.p
+        val e = item.entry
         val card = Ui.vertical(c)
+        card.minimumHeight = Ui.u(376)
         card.setPadding(Ui.u(20), Ui.u(18), Ui.u(20), Ui.u(18))
         item.card = card
         Ui.lift(card)
-        val head = Ui.horizontal(c)
-        head.addView(Ui.badge(c, if (p.heated) Icon.Kind.THERMO else Icon.Kind.BLADE, Ui.ACCENT, Ui.ACCENT_SOFT, 46),
-            LinearLayout.LayoutParams(Ui.u(46), Ui.u(46)).apply { rightMargin = Ui.u(12) })
-        head.addView(Ui.ellipsize(Ui.title(c, p.label, 23f)), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        card.addView(head)
-        card.addView(Ui.text(c, p.description, 14.5f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }, Ui.lp(t = 8))
 
-        item.duration = stepper(card, Icon.Kind.CLOCK, p.adjustableDuration, fast = true) { d -> selected = i; bumpDuration(item, d) }
+        val head = Ui.horizontal(c)
+        head.addView(
+            Ui.badge(c, e.icon, Ui.ACCENT, Ui.ACCENT_SOFT, 44),
+            LinearLayout.LayoutParams(Ui.u(44), Ui.u(44)).apply { rightMargin = Ui.u(10) },
+        )
+        head.addView(
+            Ui.ellipsize(Ui.title(c, e.name, 21f), 2),
+            LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(8) },
+        )
+        val (starBox, starIcon) = ProgramCatalog.starButton(c, e.key in a.prefs.favoritePrograms, size = 40) {
+            if (ProgramCatalog.toggleFavorite(a, e.key)) {
+                refreshStars()
+                a.refreshTitle()
+            }
+        }
+        item.starBox = starBox
+        item.starIcon = starIcon
+        head.addView(starBox, LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)))
+        card.addView(head)
+
+        card.addView(
+            Ui.ellipsize(Ui.text(c, e.description, 14f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }, 3),
+            Ui.lp(t = 8),
+        )
+
+        if (e.showWater) {
+            val w = Ui.vertical(c)
+            w.background = Ui.round(Ui.COOL_SOFT, 14f)
+            w.setPadding(Ui.u(10), Ui.u(8), Ui.u(10), Ui.u(9))
+            val wt = Ui.text(c, "", 12.5f, Ui.COOL, Ui.MEDIUM)
+            waterText = wt
+            w.addView(wt)
+            val wl = ProgressLine(c).apply { color = 0xFF5DA9DD.toInt(); track = Ui.SURFACE }
+            water = wl
+            w.addView(wl, Ui.lp(Ui.MATCH, Ui.u(7), t = 6))
+            card.addView(w, Ui.lp(t = 8))
+        }
+
+        card.addView(Ui.spacer(c, weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
+
+        item.duration = stepper(card, Icon.Kind.CLOCK, e.adjustableDuration, fast = true) { d ->
+            selected = i
+            item.seconds = ProgramCatalog.bumpDuration(e, item.seconds, d)
+            refresh()
+        }
         item.finish = Ui.text(c, "", 13f, Ui.TEXT2).apply { gravity = Gravity.CENTER }
         card.addView(item.finish, Ui.lp(Ui.MATCH, Ui.WRAP, t = 5))
-        if (p.heated) item.temperature = stepper(card, Icon.Kind.THERMO, p.adjustableTemperature) { d -> selected = i; bumpTemperature(item, d) }
-
-        item.start = Ui.button(c, tr("Démarrer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 54, textSize = 18f) { selected = i; start(item) }
+        if (e.heated) {
+            item.temperature = stepper(card, Icon.Kind.THERMO, e.adjustableTemperature) { d ->
+                selected = i
+                item.celsius = e.clampTemp(item.celsius + d * e.stepC)
+                refresh()
+            }
+        }
+        item.start = Ui.button(c, tr("Démarrer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 54, textSize = 18f) {
+            selected = i
+            start(item)
+        }
         card.addView(item.start, Ui.lp(t = 12))
         card.isClickable = true
         card.tap { selected = i; refresh() }
         return card
     }
 
-    /**
-     * Ligne « − valeur + » ; sans boutons quand la valeur est fixe. Avec [fast], un appui maintenu
-     * accélère (durée seulement, pas la température).
-     */
     private fun stepper(card: LinearLayout, icon: Icon.Kind, adjustable: Boolean, fast: Boolean = false, bump: (Int) -> Unit): TextView {
         val line = Ui.horizontal(c)
         line.addView(Icon(c, icon, Ui.TEXT2), LinearLayout.LayoutParams(Ui.u(22), Ui.u(22)).apply { rightMargin = Ui.u(8) })
@@ -101,44 +155,29 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
         return b
     }
 
-    private fun bumpDuration(it: Item, dir: Int) {
-        val p = it.p
-        if (!p.adjustableDuration) return
-        // Pas plus fin au début de la plage (une minute), puis le pas du programme.
-        val step = if (p.stepS >= 300 && it.seconds + dir * 60 < 600) 60 else p.stepS.coerceAtLeast(1)
-        it.seconds = (it.seconds + dir * step).coerceIn(p.minS, p.maxS)
-        refresh()
-    }
-
-    private fun bumpTemperature(it: Item, dir: Int) {
-        val p = it.p
-        if (!p.adjustableTemperature) return
-        it.celsius = p.clampTemperature(it.celsius + dir * p.stepC)
-        refresh()
-    }
-
     private fun start(it: Item) {
-        a.startJob(it.p.job(it.seconds * 1000L, it.celsius))
+        a.startJob(it.entry.make(it.seconds * 1000L, it.celsius))
+    }
+
+    private fun refreshStars() {
+        val favs = a.prefs.favoritePrograms.toSet()
+        for (it in items) {
+            ProgramCatalog.paintStar(it.starBox, it.starIcon, it.entry.key in favs, size = 40)
+        }
     }
 
     private fun refresh() {
         refreshEnds()
         for ((i, it) in items.withIndex()) {
-            it.duration.text = formatDuration(it.seconds)
+            it.duration.text = ProgramCatalog.formatDuration(it.seconds)
             it.temperature?.text = tr("%d °C", it.celsius)
             it.card.background = Ui.round(Ui.SURFACE, 24f, if (i == selected) Ui.ACCENT else Ui.SURFACE, 2.5f)
         }
     }
 
-    /** Heure de fin de chaque programme, recalculée quand l'heure avance. */
     private fun refreshEnds() {
         for (it in items) {
-            // Sous-vide : le minuteur ne part qu'une fois la température atteinte, durée inconnue.
-            it.finish.text = if (it.p.preheat) {
-                tr("Fin vers %s après préchauffage", Ui.endClock(it.seconds))
-            } else {
-                tr("Fin vers %s", Ui.endClock(it.seconds))
-            }
+            it.finish.text = ProgramCatalog.finishText(it.entry, it.seconds)
         }
     }
 
@@ -150,7 +189,9 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     }
 
     override fun onShow() {
+        refreshStars()
         refreshEnds()
+        a.refreshTitle()
         view.removeCallbacks(clockTick)
         view.postDelayed(clockTick, 15_000)
     }
@@ -161,22 +202,23 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
 
     override fun onSnapshot(s: Snapshot) {
         for (it in items) Ui.setButtonEnabled(it.start, !s.busy)
+        water?.let { it.progress = if (s.hasSample) s.weightG / 500f else 0f }
+        waterText?.text = when {
+            !s.hasSample -> tr("Eau : balance non connectée")
+            s.weightG >= 500 -> tr("Eau : %d g, c'est assez", s.weightG)
+            else -> tr("Eau : %d g sur 500 g minimum", maxOf(0, s.weightG))
+        }
     }
 
     override fun onKnob(delta: Int): Boolean {
-        bumpDuration(items[selected], delta)
+        val item = items[selected]
+        item.seconds = ProgramCatalog.bumpDuration(item.entry, item.seconds, delta)
+        refresh()
         return true
     }
 
     override fun onKnobPress(): Boolean {
         if (!a.snapshot.busy) start(items[selected])
         return true
-    }
-
-    private fun formatDuration(s: Int): String = when {
-        s < 60 -> "$s s"
-        s < 3600 -> if (s % 60 == 0) "${s / 60} min" else "${s / 60} min ${s % 60} s"
-        s % 3600 == 0 -> "${s / 3600} h"
-        else -> "${s / 3600} h ${(s % 3600) / 60}"
     }
 }

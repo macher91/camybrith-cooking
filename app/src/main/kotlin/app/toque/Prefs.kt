@@ -326,7 +326,22 @@ class Prefs(context: Context) {
             p.edit().putInt("guidedStep", v).commit()
         }
 
+    /** Clés des programmes favoris affichés sur l'écran principal Programmes (3 au plus). */
+    var favoritePrograms: List<String>
+        get() {
+            val raw = p.getString("favoritePrograms", null)
+            return if (raw == null) DEFAULT_FAVORITE_PROGRAMS
+            else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_FAVORITE_PROGRAMS)
+        }
+        set(v) {
+            val clean = v.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_FAVORITE_PROGRAMS)
+            p.edit().putString("favoritePrograms", clean.joinToString(",")).commit()
+        }
+
     companion object {
+        const val MAX_FAVORITE_PROGRAMS = 3
+        val DEFAULT_FAVORITE_PROGRAMS = listOf("knead", "steam", "toast")
+
         fun isR818Board(): Boolean = try {
             val hw = android.os.Build.HARDWARE.lowercase()
             val platform = try {
