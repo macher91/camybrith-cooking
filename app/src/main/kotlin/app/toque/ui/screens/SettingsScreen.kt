@@ -315,6 +315,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                             val name = cSync.login(em, pw, selectedRegion)
                             view.post {
                                 passField.setText("")
+                                a.refreshRail()
                                 a.toast(tr("Connecté à Cookidoo : %s", name), Ui.OK)
                                 renderCookidoo()
                             }
@@ -350,6 +351,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                 }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
                 actions.addView(Ui.button(c, tr("Déconnexion"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 54) {
                     a.prefs.clearCookidooAuth()
+                    a.refreshRail()
                     renderCookidoo()
                 })
                 cookidooBody.addView(actions)

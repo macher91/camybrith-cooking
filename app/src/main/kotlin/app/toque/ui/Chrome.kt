@@ -92,6 +92,11 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
             // Huit entrées dans 600 unités de haut : 54 + 2 chacune.
             addView(item, LayoutParams(Ui.u(74), Ui.u(54)).apply { topMargin = Ui.u(2) })
         }
+        refreshVisibility()
+    }
+
+    fun refreshVisibility() {
+        items[Section.COOKIDOO]?.visibility = if (a.prefs.cookidooLoggedIn) View.VISIBLE else View.GONE
     }
 
     private fun item(s: Section): LinearLayout {
