@@ -1,7 +1,9 @@
 package app.toque.core.recipes
 
 import app.toque.core.i18n.tr
+import app.toque.core.i18n.trKey
 import app.toque.core.json.Json
+import app.toque.core.json.double
 import app.toque.core.json.int
 import app.toque.core.json.list
 import app.toque.core.json.obj
@@ -54,21 +56,62 @@ data class CookidooTokens(
     val expiresAtMs: Long,
 )
 
+enum class CookidooSort(val apiValue: String?, val labelKey: String) {
+    RELEVANCE(null, trKey("Pertinence")),
+    NEWEST("publishedAt", trKey("Les plus récentes")),
+    TITLE("title", trKey("Nom")),
+    TOTAL_TIME("totalTime", trKey("Temps total le plus court")),
+    PREP_TIME("preparationTime", trKey("Temps de prép. le plus court")),
+    RATING("rating", trKey("Les mieux notées"));
+}
+
+enum class CookidooCategory(val id: String, val labelKey: String) {
+    STARTERS("VrkNavCategory-RPF-001", trKey("Entrées et salades")),
+    SOUPS("VrkNavCategory-RPF-002", trKey("Soupes")),
+    PASTA_RICE("VrkNavCategory-RPF-003", trKey("Pâtes et riz")),
+    MAIN_MEAT("VrkNavCategory-RPF-004", trKey("Plats principaux – viande")),
+    MAIN_FISH("VrkNavCategory-RPF-005", trKey("Plats principaux – poisson")),
+    MAIN_VEG("VrkNavCategory-RPF-006", trKey("Plats principaux – végétarien")),
+    MAIN_OTHER("VrkNavCategory-RPF-007", trKey("Plats principaux – autres")),
+    SIDES("VrkNavCategory-RPF-008", trKey("Accompagnements")),
+    SAUCES_SWEET("VrkNavCategory-RPF-009", trKey("Sauces, dips et pâtes à tartiner – sucrés")),
+    DESSERTS("VrkNavCategory-RPF-011", trKey("Desserts et douceurs")),
+    BAKING_SAVOURY("VrkNavCategory-RPF-012", trKey("Boulangerie salée")),
+    BAKING_SWEET("VrkNavCategory-RPF-013", trKey("Pâtisserie")),
+    BREADS("VrkNavCategory-RPF-014", trKey("Pains et petits pains")),
+    DRINKS("VrkNavCategory-RPF-015", trKey("Boissons")),
+    BASICS("VrkNavCategory-RPF-016", trKey("Recettes de base")),
+    BABY_FOOD("VrkNavCategory-RPF-017", trKey("Aliments pour bébés")),
+    SAUCES_SAVOURY("VrkNavCategory-RPF-018", trKey("Sauces, dips et pâtes à tartiner – salés")),
+    BREAKFAST("VrkNavCategory-RPF-019", trKey("Petits-déjeuners")),
+    SNACKS("VrkNavCategory-RPF-020", trKey("En-cas")),
+    MENUS("VrkNavigationCategory-rpf-000001303095", trKey("Menus et plus"));
+}
+
 data class CookidooHit(
     val id: String,
     val title: String,
     val totalSeconds: Int,
     val thumbnailUrl: String?,
     val imageUrl: String?,
+    val rating: Double = 0.0,
+    val ratingCount: Int = 0,
 )
 
 data class CookidooSearchFilter(
     val query: String = "",
-    val difficulty: String? = null,        // "easy", "medium", "advanced"
-    val maxTotalMinutes: Int? = null,      // sent as totalTime in seconds
-    val maxPrepMinutes: Int? = null,       // sent as preparationTime in seconds
-    val topRated: Boolean = false,         // sent as ratings="5,4"
-    val languageOnly: Boolean = true,      // sent as languages=region.searchLocale
+    val sortBy: CookidooSort = CookidooSort.RELEVANCE,
+    val categories: Set<String> = emptySet(),
+    val difficulty: String? = null,                    // "easy", "medium", "advanced"
+    val maxTotalMinutes: Int? = null,                  // 15, 30, 45 -> totalTime in seconds
+    val maxPrepMinutes: Int? = null,                   // 15, 30, 45 -> preparationTime in seconds
+    val portions: Int? = null,                         // 1, 2, 4, 6, 8 (8 means 8+)
+    val ratings: Set<Int> = emptySet(),                // subset of 1..5
+    val topRated: Boolean = false,                     // convenience shortcut when ratings empty -> "5,4"
+    val ingredients: List<String> = emptyList(),
+    val excludeIngredients: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val languageOnly: Boolean = true,
     val page: Int = 0,
     val pageSize: Int = 40,
 )
@@ -211,14 +254,28 @@ class CookidooClient(
     fun searchCollections(
         query: String = "",
         languageOnly: Boolean = true,
+        sortBy: CookidooSort = CookidooSort.RELEVANCE,
         page: Int = 0,
         limit: Int = 40,
     ): CookidooCollectionPage {
-        val params = buildCollectionSearchParams(query, languageOnly, page, limit, region)
+        val params = buildCollectionSearchParams(query, languageOnly, page, limit, region, sortBy)
         val q = formEncode(params)
         val url = "${region.baseUrl}/search/${region.searchLocale}?$q"
         val json = requestJson(url) as? Map<*, *> ?: return CookidooCollectionPage(emptyList(), 0, false)
         return parseCollectionSearchPage(json.obj(), page = page, limit = limit)
+    }
+
+    fun suggestIngredients(query: String, limit: Int = 8): List<String> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val qs = formEncode(linkedMapOf(
+            "query" to q,
+            "language" to region.searchLocale,
+            "limit" to limit.coerceIn(1, 20).toString(),
+        ))
+        val url = "${region.baseUrl}/search/api/ingredients?$qs"
+        val json = requestJson(url) as? Map<*, *> ?: return emptyList()
+        return parseIngredientSuggestions(json.obj())
     }
 
     fun getCollectionDetails(collectionId: String): CookidooCollection {
@@ -611,10 +668,23 @@ class CookidooClient(
                 params["countries"] = region.countryCode
                 params["languages"] = region.searchLocale
             }
+            filter.sortBy.apiValue?.let { params["sortby"] = it }
+            if (filter.categories.isNotEmpty()) {
+                params["categories"] = filter.categories.joinToString(",")
+            }
             filter.difficulty?.takeIf { it.isNotBlank() }?.let { params["difficulty"] = it }
             filter.maxTotalMinutes?.takeIf { it > 0 }?.let { params["totalTime"] = (it * 60).toString() }
             filter.maxPrepMinutes?.takeIf { it > 0 }?.let { params["preparationTime"] = (it * 60).toString() }
-            if (filter.topRated) params["ratings"] = "5,4"
+            filter.portions?.takeIf { it > 0 }?.let { params["portions"] = it.toString() }
+            val ratingValues = filter.ratings.filter { it in 1..5 }.sortedDescending()
+            if (ratingValues.isNotEmpty()) params["ratings"] = ratingValues.joinToString(",")
+            else if (filter.topRated) params["ratings"] = "5,4"
+            val inc = filter.ingredients.map { it.trim() }.filter { it.isNotEmpty() }
+            if (inc.isNotEmpty()) params["ingredients"] = inc.joinToString(",")
+            val exc = filter.excludeIngredients.map { it.trim() }.filter { it.isNotEmpty() }
+            if (exc.isNotEmpty()) params["excludeIngredients"] = exc.joinToString(",")
+            val tgs = filter.tags.map { it.trim() }.filter { it.isNotEmpty() }
+            if (tgs.isNotEmpty()) params["tags"] = tgs.joinToString(",")
             params["page"] = filter.page.coerceAtLeast(0).toString()
             params["limit"] = filter.pageSize.coerceAtLeast(1).toString()
             return params
@@ -626,6 +696,7 @@ class CookidooClient(
             page: Int,
             limit: Int,
             region: CookidooRegion,
+            sortBy: CookidooSort = CookidooSort.RELEVANCE,
         ): Map<String, String> {
             val params = LinkedHashMap<String, String>()
             params["context"] = "collections"
@@ -635,10 +706,17 @@ class CookidooClient(
                 params["countries"] = region.countryCode
                 params["languages"] = region.searchLocale
             }
+            sortBy.apiValue?.let { params["sortby"] = it }
             params["page"] = page.coerceAtLeast(0).toString()
             params["limit"] = limit.coerceAtLeast(1).toString()
             return params
         }
+
+        fun parseIngredientSuggestions(m: Map<String, Any?>): List<String> =
+            m["ingredients"].list()
+                .mapNotNull { (it as? Map<*, *>)?.obj()?.str("title")?.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
 
         private fun parseSeconds(raw: Any?): Int = when (raw) {
             is Number -> raw.toDouble().toInt().coerceAtLeast(0)
@@ -680,7 +758,9 @@ class CookidooClient(
             val full = Cookidoo.imageUrlFromAssets(descAssets, thumbnail = false)
                 ?: imageFromAssetsObject(assetsObj, thumbnail = false)
                 ?: imageFromString(directImage, thumbnail = false)
-            return CookidooHit(id, title, totalSeconds, thumb, full)
+            val rating = o.double("rating") ?: 0.0
+            val ratingCount = o.int("numberOfRatings") ?: 0
+            return CookidooHit(id, title, totalSeconds, thumb, full, rating, ratingCount)
         }
 
         fun parseCollectionSearchPage(m: Map<String, Any?>, page: Int = 0, limit: Int = 40): CookidooCollectionPage {

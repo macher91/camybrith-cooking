@@ -2,7 +2,9 @@ package app.toque.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.drawable.ColorDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -17,13 +19,16 @@ import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
 import app.toque.core.recipes.Cookidoo
+import app.toque.core.recipes.CookidooCategory
 import app.toque.core.recipes.CookidooCollection
 import app.toque.core.recipes.CookidooHit
 import app.toque.core.recipes.CookidooSearchFilter
+import app.toque.core.recipes.CookidooSort
 import app.toque.recipes.CookidooSync
 import app.toque.ui.Icon
 import app.toque.ui.MainActivity
@@ -31,13 +36,14 @@ import app.toque.ui.Screen
 import app.toque.ui.Section
 import app.toque.ui.Ui
 import app.toque.ui.tap
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
  * Espace dédié Cookidoo :
  *  - Recommandées (Ma semaine + recettes les mieux notées du jour, filtres rapides, pagination infinie)
- *  - Recettes (recherche avec ou sans mot-clé, filtres complets, > 20 résultats via limit=40 + pagination infinie)
- *  - Collections (catalogue public Cookidoo, collections enregistrées, listes perso, recettes créées et import complet d'une collection)
+ *  - Recettes (recherche avec ou sans mot-clé, tri complet, catégories, temps, portions, ingrédients/exclus, tags, notes, difficulté, langue)
+ *  - Collections (catalogue public Cookidoo avec tri, collections enregistrées, listes perso, recettes créées et import complet d'une collection)
  */
 class CookidooScreen(a: MainActivity) : Screen(a) {
     override val title = tr("Cookidoo")
@@ -76,7 +82,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private var recMaxPrep: Int? = null
     private var recLangOnly = true
 
-    // --- Tab 1: Recipes search & filters
+    // --- Tab 1: Recipes search, sort & full filters
     private lateinit var searchView: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var searchChips: LinearLayout
@@ -91,10 +97,16 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private var searchLoading = false
     private var searchLoadedOnce = false
     private var searchGen = 0
+    private var filterSort: CookidooSort = CookidooSort.RELEVANCE
+    private var filterCategories: MutableSet<String> = LinkedHashSet()
     private var filterDifficulty: String? = null
     private var filterMaxTotal: Int? = null
     private var filterMaxPrep: Int? = null
-    private var filterTopRated = false
+    private var filterPortions: Int? = null
+    private var filterRatings: MutableSet<Int> = LinkedHashSet()
+    private var filterIngredients: MutableList<String> = ArrayList()
+    private var filterExcludeIngredients: MutableList<String> = ArrayList()
+    private var filterTags: MutableList<String> = ArrayList()
     private var filterLangOnly = true
 
     // --- Tab 2: Collections (public catalog + personal lists + created recipes)
@@ -121,6 +133,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private var catalogLoadedOnce = false
     private var catalogGen = 0
     private var catalogLangOnly = true
+    private var catalogSort: CookidooSort = CookidooSort.RELEVANCE
     private var managedCols: List<CookidooCollection> = emptyList()
     private var customCols: List<CookidooCollection> = emptyList()
     private var createdRecipes: List<Cookidoo.ApiRecipeResult> = emptyList()
@@ -419,7 +432,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         }.start()
     }
 
-    // ------------------------------------------------------------------ Tab 1: Recipes search & filters
+    // ------------------------------------------------------------------ Tab 1: Recipes search, sort & filters
 
     private fun buildSearchTab(): LinearLayout {
         val root = Ui.vertical(c)
@@ -479,55 +492,469 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         return root
     }
 
+    private fun extraFilterCount(): Int {
+        var n = filterIngredients.size + filterExcludeIngredients.size + filterTags.size
+        if (filterRatings.isNotEmpty()) n++
+        if (filterDifficulty != null) n++
+        return n
+    }
+
     private fun renderSearchChips() {
         searchChips.removeAllViews()
         fun add(label: String, selected: Boolean, icon: Icon.Kind? = null, onClick: () -> Unit) {
             searchChips.addView(Ui.toggleChip(c, label, selected, icon) { onClick() }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         }
-        add(tr("Facile"), filterDifficulty == "easy") {
-            filterDifficulty = if (filterDifficulty == "easy") null else "easy"
-            renderSearchChips(); runSearch(reset = true)
+        val sortLabel = if (filterSort == CookidooSort.RELEVANCE) tr("Trier") else tr(filterSort.labelKey)
+        add(sortLabel, filterSort != CookidooSort.RELEVANCE, Icon.Kind.SLIDERS) {
+            showSortModal(CookidooSort.values().toList(), filterSort) { picked ->
+                filterSort = picked
+                renderSearchChips()
+                runSearch(reset = true)
+            }
         }
-        add(tr("Moyen"), filterDifficulty == "medium") {
-            filterDifficulty = if (filterDifficulty == "medium") null else "medium"
-            renderSearchChips(); runSearch(reset = true)
+        val catLabel = if (filterCategories.isEmpty()) tr("Catégorie") else tr("Catégorie (%d)", filterCategories.size)
+        add(catLabel, filterCategories.isNotEmpty(), Icon.Kind.GRID) {
+            showCategoriesModal()
         }
-        add(tr("Difficile"), filterDifficulty == "advanced") {
-            filterDifficulty = if (filterDifficulty == "advanced") null else "advanced"
-            renderSearchChips(); runSearch(reset = true)
+        val timeActive = filterMaxPrep != null || filterMaxTotal != null
+        val timeLabel = when {
+            filterMaxPrep != null && filterMaxTotal != null -> "≤ $filterMaxPrep / ≤ $filterMaxTotal min"
+            filterMaxTotal != null -> "≤ $filterMaxTotal min"
+            filterMaxPrep != null -> tr("Prép. ≤ %d min", filterMaxPrep)
+            else -> tr("Temps")
         }
-        add(tr("≤ 30 min"), filterMaxTotal == 30, Icon.Kind.CLOCK) {
-            filterMaxTotal = if (filterMaxTotal == 30) null else 30
-            renderSearchChips(); runSearch(reset = true)
+        add(timeLabel, timeActive, Icon.Kind.CLOCK) {
+            showTimeModal()
         }
-        add(tr("≤ 60 min"), filterMaxTotal == 60, Icon.Kind.CLOCK) {
-            filterMaxTotal = if (filterMaxTotal == 60) null else 60
-            renderSearchChips(); runSearch(reset = true)
+        val portionsLabel = if (filterPortions == null) tr("Portions") else {
+            val pText = if (filterPortions == 8) "8+" else filterPortions.toString()
+            tr("Portions : %s", pText)
         }
-        add(tr("Prép. ≤ 15 min"), filterMaxPrep == 15, Icon.Kind.TIMER) {
-            filterMaxPrep = if (filterMaxPrep == 15) null else 15
-            renderSearchChips(); runSearch(reset = true)
+        add(portionsLabel, filterPortions != null, Icon.Kind.PLATE) {
+            showPortionsModal()
         }
-        add(tr("4★+"), filterTopRated, Icon.Kind.STAR_FILLED) {
-            filterTopRated = !filterTopRated
-            renderSearchChips(); runSearch(reset = true)
+        val extraCount = extraFilterCount()
+        val filtersLabel = if (extraCount == 0) tr("Filtres") else tr("Filtres (%d)", extraCount)
+        add(filtersLabel, extraCount > 0, Icon.Kind.SLIDERS) {
+            showFiltersModal()
         }
         add(tr("Ma langue"), filterLangOnly) {
             filterLangOnly = !filterLangOnly
-            renderSearchChips(); runSearch(reset = true)
+            renderSearchChips()
+            runSearch(reset = true)
         }
-        val modified = filterDifficulty != null || filterMaxTotal != null || filterMaxPrep != null || filterTopRated || !filterLangOnly
+        val modified = filterSort != CookidooSort.RELEVANCE ||
+            filterCategories.isNotEmpty() ||
+            timeActive ||
+            filterPortions != null ||
+            extraCount > 0 ||
+            !filterLangOnly
         if (modified) {
             add(tr("Réinitialiser"), false, Icon.Kind.CLOSE) {
+                filterSort = CookidooSort.RELEVANCE
+                filterCategories.clear()
                 filterDifficulty = null
                 filterMaxTotal = null
                 filterMaxPrep = null
-                filterTopRated = false
+                filterPortions = null
+                filterRatings.clear()
+                filterIngredients.clear()
+                filterExcludeIngredients.clear()
+                filterTags.clear()
                 filterLangOnly = true
                 renderSearchChips()
                 runSearch(reset = true)
             }
         }
+    }
+
+    // ------------------------------------------------------------------ Modals
+
+    private fun modalCard(title: String): LinearLayout {
+        val card = Ui.vertical(c)
+        card.background = Ui.round(Ui.SURFACE, 26f)
+        card.setPadding(Ui.u(24), Ui.u(20), Ui.u(24), Ui.u(18))
+        val head = Ui.horizontal(c)
+        head.addView(Ui.title(c, title, 24f), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        val close = FrameLayout(c)
+        close.background = Ui.pressable(Ui.round(Ui.SURFACE2, 20f), 20f)
+        close.addView(Icon(c, Icon.Kind.CLOSE, Ui.TEXT2).apply { strokeWidth = 2.2f }, Ui.flp(Ui.u(18), Ui.u(18), Gravity.CENTER))
+        close.isClickable = true
+        close.contentDescription = tr("Fermer")
+        close.tap { a.closeOverlay() }
+        head.addView(close, LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)))
+        card.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP, b = 12))
+        return card
+    }
+
+    private fun modalActions(card: LinearLayout, onReset: () -> Unit, onApply: () -> Unit) {
+        card.addView(Ui.divider(c), Ui.lp(Ui.MATCH, maxOf(1, Ui.u(1)), t = 12, b = 12))
+        val row = Ui.horizontal(c)
+        row.addView(Ui.button(c, tr("Réinitialiser"), Ui.Style.GHOST, height = 50, textSize = 15.5f) { onReset() })
+        row.addView(Ui.spacer(c, weight = 1f))
+        row.addView(Ui.button(c, tr("Appliquer"), Ui.Style.PRIMARY, Icon.Kind.CHECK, height = 50, textSize = 16f) {
+            a.closeOverlay()
+            onApply()
+        })
+        card.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    private fun showSortModal(options: List<CookidooSort>, selected: CookidooSort, onPick: (CookidooSort) -> Unit) {
+        val card = modalCard(tr("Trier par"))
+        for (opt in options) {
+            val active = opt == selected
+            val row = Ui.horizontal(c)
+            row.setPadding(Ui.u(16), Ui.u(13), Ui.u(16), Ui.u(13))
+            row.background = Ui.pressable(if (active) Ui.round(Ui.ACCENT_SOFT, 16f) else Ui.round(Ui.SURFACE2, 16f), 16f)
+            row.addView(Ui.text(c, tr(opt.labelKey), 17f, if (active) Ui.ACCENT else Ui.TEXT, if (active) Ui.MEDIUM else Ui.REGULAR),
+                LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            if (active) row.addView(Icon(c, Icon.Kind.CHECK, Ui.ACCENT).apply { strokeWidth = 2.4f }, LinearLayout.LayoutParams(Ui.u(20), Ui.u(20)))
+            row.isClickable = true
+            row.tap {
+                a.closeOverlay()
+                onPick(opt)
+            }
+            card.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        }
+        a.showOverlay(card, width = 520)
+    }
+
+    private fun showCategoriesModal() {
+        val temp = LinkedHashSet(filterCategories)
+        val card = modalCard(tr("Catégorie"))
+        val list = Ui.vertical(c)
+        val checkIcons = HashMap<String, Icon>()
+        val rowBgs = HashMap<String, LinearLayout>()
+
+        fun paintRow(id: String) {
+            val on = id in temp
+            rowBgs[id]?.background = Ui.pressable(if (on) Ui.round(Ui.ACCENT_SOFT, 14f) else Ui.round(Ui.SURFACE2, 14f), 14f)
+            checkIcons[id]?.apply {
+                set(if (on) Icon.Kind.CHECK else Icon.Kind.PLUS)
+                color = if (on) Ui.ACCENT else Ui.TEXT3
+                alpha = if (on) 1f else 0.45f
+            }
+        }
+
+        for (cat in CookidooCategory.values()) {
+            val row = Ui.horizontal(c)
+            row.setPadding(Ui.u(14), Ui.u(11), Ui.u(14), Ui.u(11))
+            val icon = Icon(c, Icon.Kind.CHECK, Ui.ACCENT).apply { strokeWidth = 2.3f }
+            row.addView(icon, LinearLayout.LayoutParams(Ui.u(20), Ui.u(20)).apply { rightMargin = Ui.u(12) })
+            row.addView(Ui.text(c, tr(cat.labelKey), 16.5f, Ui.TEXT), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            row.isClickable = true
+            row.tap {
+                if (!temp.add(cat.id)) temp.remove(cat.id)
+                paintRow(cat.id)
+            }
+            rowBgs[cat.id] = row
+            checkIcons[cat.id] = icon
+            paintRow(cat.id)
+            list.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP, b = 6))
+        }
+        val scroll = ScrollView(c).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list)
+        }
+        card.addView(scroll, Ui.lp(Ui.MATCH, Ui.u(360)))
+        modalActions(
+            card,
+            onReset = {
+                temp.clear()
+                for (cat in CookidooCategory.values()) paintRow(cat.id)
+            },
+            onApply = {
+                filterCategories.clear()
+                filterCategories.addAll(temp)
+                renderSearchChips()
+                runSearch(reset = true)
+            },
+        )
+        a.showOverlay(card, width = 620)
+    }
+
+    private fun showTimeModal() {
+        var tempPrep = filterMaxPrep
+        var tempTotal = filterMaxTotal
+        val card = modalCard(tr("Temps"))
+        val prepRow = Ui.horizontal(c)
+        val totalRow = Ui.horizontal(c)
+        val options = listOf(15, 30, 45)
+
+        fun renderRows() {
+            prepRow.removeAllViews()
+            for (m in options) {
+                val chip = Ui.toggleChip(c, "≤ $m min", tempPrep == m, Icon.Kind.TIMER) {
+                    tempPrep = if (tempPrep == m) null else m
+                    renderRows()
+                }
+                prepRow.addView(chip, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = if (m != 45) Ui.u(8) else 0 })
+            }
+            totalRow.removeAllViews()
+            for (m in options) {
+                val chip = Ui.toggleChip(c, "≤ $m min", tempTotal == m, Icon.Kind.CLOCK) {
+                    tempTotal = if (tempTotal == m) null else m
+                    renderRows()
+                }
+                totalRow.addView(chip, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = if (m != 45) Ui.u(8) else 0 })
+            }
+        }
+        renderRows()
+
+        card.addView(Ui.text(c, tr("Temps de préparation"), 16f, Ui.TEXT2, Ui.MEDIUM), Ui.lp(t = 4, b = 8))
+        card.addView(prepRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 16))
+        card.addView(Ui.text(c, tr("Temps total"), 16f, Ui.TEXT2, Ui.MEDIUM), Ui.lp(t = 4, b = 8))
+        card.addView(totalRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 6))
+
+        modalActions(
+            card,
+            onReset = {
+                tempPrep = null
+                tempTotal = null
+                renderRows()
+            },
+            onApply = {
+                filterMaxPrep = tempPrep
+                filterMaxTotal = tempTotal
+                renderSearchChips()
+                runSearch(reset = true)
+            },
+        )
+        a.showOverlay(card, width = 540)
+    }
+
+    private fun showPortionsModal() {
+        var tempPortions = filterPortions
+        val card = modalCard(tr("Portions"))
+        val row = Ui.horizontal(c)
+        val options = listOf(1, 2, 4, 6, 8)
+
+        fun renderRow() {
+            row.removeAllViews()
+            for ((i, p) in options.withIndex()) {
+                val label = if (p == 8) "8+" else p.toString()
+                val chip = Ui.toggleChip(c, label, tempPortions == p) {
+                    tempPortions = if (tempPortions == p) null else p
+                    renderRow()
+                }
+                row.addView(chip, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { if (i < options.size - 1) rightMargin = Ui.u(8) })
+            }
+        }
+        renderRow()
+        card.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP, t = 6, b = 8))
+
+        modalActions(
+            card,
+            onReset = {
+                tempPortions = null
+                renderRow()
+            },
+            onApply = {
+                filterPortions = tempPortions
+                renderSearchChips()
+                runSearch(reset = true)
+            },
+        )
+        a.showOverlay(card, width = 520)
+    }
+
+    private fun showFiltersModal() {
+        val tempInc = ArrayList(filterIngredients)
+        val tempExc = ArrayList(filterExcludeIngredients)
+        val tempTags = ArrayList(filterTags)
+        val tempRatings = LinkedHashSet(filterRatings)
+        var tempDiff = filterDifficulty
+        var tempLang = filterLangOnly
+
+        val card = modalCard(tr("Filtres"))
+        val body = Ui.vertical(c)
+
+        fun buildTokenSection(
+            label: String,
+            hint: String,
+            items: MutableList<String>,
+            withSuggestions: Boolean,
+        ): Pair<View, () -> Unit> {
+            val sec = Ui.vertical(c)
+            sec.addView(Ui.text(c, label, 15.5f, Ui.TEXT2, Ui.MEDIUM), Ui.lp(b = 6))
+            val selectedScroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+            val selectedRow = Ui.horizontal(c)
+            selectedScroll.addView(selectedRow)
+            sec.addView(selectedScroll, Ui.lp(Ui.MATCH, Ui.WRAP, b = 6))
+
+            val inputRow = Ui.horizontal(c)
+            val input = EditText(c).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.uf(16f))
+                setTextColor(Ui.TEXT)
+                setHintTextColor(Ui.TEXT3)
+                this.hint = hint
+                background = Ui.round(Ui.SURFACE2, 16f)
+                setPadding(Ui.u(14), Ui.u(9), Ui.u(14), Ui.u(9))
+                setSingleLine()
+                imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            }
+            val suggestScroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+            val suggestRow = Ui.horizontal(c)
+            suggestScroll.addView(suggestRow)
+
+            fun renderSelected() {
+                selectedRow.removeAllViews()
+                selectedScroll.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+                for (tok in items) {
+                    val chip = Ui.toggleChip(c, tok, true, Icon.Kind.CLOSE) {
+                        items.remove(tok)
+                        renderSelected()
+                    }
+                    selectedRow.addView(chip, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
+                }
+            }
+
+            fun addToken(raw: String) {
+                val t = raw.trim()
+                if (t.isEmpty()) return
+                if (items.none { it.equals(t, ignoreCase = true) }) items.add(t)
+                input.setText("")
+                suggestRow.removeAllViews()
+                suggestScroll.visibility = View.GONE
+                renderSelected()
+            }
+
+            input.setOnEditorActionListener { _, _, _ -> addToken(input.text.toString()); true }
+            inputRow.addView(input, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(8) })
+            inputRow.addView(Ui.button(c, tr("Ajouter"), Ui.Style.SECONDARY, Icon.Kind.PLUS, height = 44, textSize = 14.5f) {
+                addToken(input.text.toString())
+            })
+            sec.addView(inputRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 4))
+            sec.addView(suggestScroll.apply { visibility = View.GONE }, Ui.lp(Ui.MATCH, Ui.WRAP, b = 10))
+
+            if (withSuggestions) {
+                var suggestGen = 0
+                val fetchRunnable = Runnable {
+                    val q = input.text.toString().trim()
+                    if (q.length < 2) {
+                        suggestRow.removeAllViews()
+                        suggestScroll.visibility = View.GONE
+                        return@Runnable
+                    }
+                    val gen = ++suggestGen
+                    Thread {
+                        val suggestions = sync.suggestIngredients(q, limit = 8)
+                        view.post {
+                            if (gen != suggestGen || input.text.toString().trim() != q) return@post
+                            suggestRow.removeAllViews()
+                            suggestScroll.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+                            for (s in suggestions) {
+                                val chip = Ui.toggleChip(c, s, false) { addToken(s) }
+                                suggestRow.addView(chip, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
+                            }
+                        }
+                    }.start()
+                }
+                input.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, st: Int, c1: Int, a1: Int) {}
+                    override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c1: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        input.removeCallbacks(fetchRunnable)
+                        input.postDelayed(fetchRunnable, 300)
+                    }
+                })
+            }
+
+            renderSelected()
+            return sec to { renderSelected() }
+        }
+
+        val (incView, refreshInc) = buildTokenSection(tr("Ingrédients"), tr("Ajouter un ingrédient…"), tempInc, withSuggestions = true)
+        val (excView, refreshExc) = buildTokenSection(tr("Ingrédients exclus"), tr("Exclure un ingrédient…"), tempExc, withSuggestions = true)
+        val (tagView, refreshTag) = buildTokenSection(tr("Tags"), tr("Ajouter un tag…"), tempTags, withSuggestions = false)
+        body.addView(incView)
+        body.addView(excView)
+        body.addView(tagView)
+
+        // Ratings (5..1 multi-select)
+        body.addView(Ui.text(c, tr("Note"), 15.5f, Ui.TEXT2, Ui.MEDIUM), Ui.lp(t = 4, b = 6))
+        val ratingRow = Ui.horizontal(c)
+        fun renderRatings() {
+            ratingRow.removeAllViews()
+            for (stars in 5 downTo 1) {
+                val label = "★".repeat(stars) + "☆".repeat(5 - stars)
+                val chip = Ui.toggleChip(c, label, stars in tempRatings) {
+                    if (!tempRatings.add(stars)) tempRatings.remove(stars)
+                    renderRatings()
+                }
+                ratingRow.addView(chip, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
+            }
+        }
+        renderRatings()
+        val ratingScroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(ratingRow) }
+        body.addView(ratingScroll, Ui.lp(Ui.MATCH, Ui.WRAP, b = 12))
+
+        // Difficulty
+        body.addView(Ui.text(c, tr("Difficulté"), 15.5f, Ui.TEXT2, Ui.MEDIUM), Ui.lp(t = 2, b = 6))
+        val diffRow = Ui.horizontal(c)
+        fun renderDiff() {
+            diffRow.removeAllViews()
+            val diffs = listOf("easy" to tr("Facile"), "medium" to tr("Moyen"), "advanced" to tr("Difficile"))
+            for ((code, lbl) in diffs) {
+                diffRow.addView(Ui.toggleChip(c, lbl, tempDiff == code) {
+                    tempDiff = if (tempDiff == code) null else code
+                    renderDiff()
+                }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
+            }
+        }
+        renderDiff()
+        body.addView(diffRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 12))
+
+        // Language
+        body.addView(Ui.text(c, tr("Langue"), 15.5f, Ui.TEXT2, Ui.MEDIUM), Ui.lp(t = 2, b = 6))
+        val langBox = Ui.horizontal(c)
+        fun renderLang() {
+            langBox.removeAllViews()
+            langBox.addView(Ui.toggleChip(c, tr("Ma langue"), tempLang) {
+                tempLang = !tempLang
+                renderLang()
+            })
+        }
+        renderLang()
+        body.addView(langBox, Ui.lp(Ui.MATCH, Ui.WRAP, b = 6))
+
+        val scroll = ScrollView(c).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(body)
+        }
+        card.addView(scroll, Ui.lp(Ui.MATCH, Ui.u(360)))
+
+        modalActions(
+            card,
+            onReset = {
+                tempInc.clear()
+                tempExc.clear()
+                tempTags.clear()
+                tempRatings.clear()
+                tempDiff = null
+                tempLang = true
+                refreshInc()
+                refreshExc()
+                refreshTag()
+                renderRatings()
+                renderDiff()
+                renderLang()
+            },
+            onApply = {
+                filterIngredients.clear(); filterIngredients.addAll(tempInc)
+                filterExcludeIngredients.clear(); filterExcludeIngredients.addAll(tempExc)
+                filterTags.clear(); filterTags.addAll(tempTags)
+                filterRatings.clear(); filterRatings.addAll(tempRatings)
+                filterDifficulty = tempDiff
+                filterLangOnly = tempLang
+                renderSearchChips()
+                runSearch(reset = true)
+            },
+        )
+        a.showOverlay(card, width = 680)
     }
 
     private fun runSearch(reset: Boolean) {
@@ -547,10 +974,16 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         val targetPage = searchNextPage
         val filter = CookidooSearchFilter(
             query = searchInput.text.toString().trim(),
+            sortBy = filterSort,
+            categories = LinkedHashSet(filterCategories),
             difficulty = filterDifficulty,
             maxTotalMinutes = filterMaxTotal,
             maxPrepMinutes = filterMaxPrep,
-            topRated = filterTopRated,
+            portions = filterPortions,
+            ratings = LinkedHashSet(filterRatings),
+            ingredients = ArrayList(filterIngredients),
+            excludeIngredients = ArrayList(filterExcludeIngredients),
+            tags = ArrayList(filterTags),
             languageOnly = filterLangOnly,
             page = targetPage,
             pageSize = PAGE_SIZE,
@@ -733,11 +1166,19 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         add(tr("Mes listes"), COL_CUSTOM)
         add(tr("Recettes créées"), COL_CREATED)
         if (colFilter == COL_CATALOG) {
+            val sortLabel = if (catalogSort == CookidooSort.RELEVANCE) tr("Trier") else tr(catalogSort.labelKey)
+            colChips.addView(Ui.toggleChip(c, sortLabel, catalogSort != CookidooSort.RELEVANCE, Icon.Kind.SLIDERS) {
+                showSortModal(listOf(CookidooSort.RELEVANCE, CookidooSort.NEWEST, CookidooSort.TITLE), catalogSort) { picked ->
+                    catalogSort = picked
+                    renderColChips()
+                    loadCatalogCollections(reset = true)
+                }
+            }, Ui.lp(Ui.WRAP, Ui.WRAP, l = 4, r = 8))
             colChips.addView(Ui.toggleChip(c, tr("Ma langue"), catalogLangOnly) {
                 catalogLangOnly = !catalogLangOnly
                 renderColChips()
                 loadCatalogCollections(reset = true)
-            }, Ui.lp(Ui.WRAP, Ui.WRAP, l = 4, r = 8))
+            }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         }
     }
 
@@ -774,10 +1215,11 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         val gen = catalogGen
         val query = colSearchInput.text.toString().trim()
         val langOnly = catalogLangOnly
+        val sortBy = catalogSort
         val targetPage = catalogNextPage
         Thread {
             try {
-                val res = sync.searchCollections(query = query, languageOnly = langOnly, page = targetPage, limit = PAGE_SIZE)
+                val res = sync.searchCollections(query = query, languageOnly = langOnly, sortBy = sortBy, page = targetPage, limit = PAGE_SIZE)
                 view.post {
                     if (gen != catalogGen) return@post
                     catalogLoading = false
@@ -1137,7 +1579,15 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         fun bind(h: CookidooHit, imported: Boolean) {
             title.text = h.title
             badge.visibility = if (imported) VISIBLE else GONE
-            meta.text = if (h.totalSeconds > 0) Ui.minutes((h.totalSeconds + 30) / 60) else ""
+            val parts = ArrayList<String>(2)
+            if (h.rating > 0.0) {
+                val rStr = String.format(Locale.US, "%.1f", h.rating)
+                parts += if (h.ratingCount > 0) "★ $rStr (${h.ratingCount})" else "★ $rStr"
+            }
+            if (h.totalSeconds > 0) {
+                parts += Ui.minutes((h.totalSeconds + 30) / 60)
+            }
+            meta.text = parts.joinToString(" · ")
             placeholder.background = Ui.gradient(Ui.placeholderColors(h.id), 0f)
             placeholderText.text = Ui.initials(h.title)
             bindRemoteImage(img, h.thumbnailUrl.orEmpty())

@@ -15,6 +15,7 @@ import app.toque.core.recipes.CookidooHit
 import app.toque.core.recipes.CookidooRegion
 import app.toque.core.recipes.CookidooSearchFilter
 import app.toque.core.recipes.CookidooSearchPage
+import app.toque.core.recipes.CookidooSort
 import app.toque.core.recipes.CookidooTokens
 import app.toque.core.recipes.Recipe
 import java.io.File
@@ -86,10 +87,17 @@ class CookidooSync(
     fun searchCollections(
         query: String = "",
         languageOnly: Boolean = true,
+        sortBy: CookidooSort = CookidooSort.RELEVANCE,
         page: Int = 0,
         limit: Int = 40,
     ): CookidooCollectionPage =
-        client().searchCollections(query, languageOnly, page, limit)
+        client().searchCollections(query, languageOnly, sortBy, page, limit)
+
+    fun suggestIngredients(query: String, limit: Int = 8): List<String> = try {
+        client().suggestIngredients(query, limit)
+    } catch (_: Exception) {
+        emptyList()
+    }
 
     fun loadCollectionDetails(collectionId: String): CookidooCollection =
         client().getCollectionDetails(collectionId)

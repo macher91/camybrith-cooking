@@ -4,6 +4,7 @@ import app.toque.core.json.Json
 import app.toque.core.recipes.CookidooClient
 import app.toque.core.recipes.CookidooRegion
 import app.toque.core.recipes.CookidooSearchFilter
+import app.toque.core.recipes.CookidooSort
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -52,6 +53,8 @@ class CookidooClientTest {
             "id": "r123",
             "title": "Żurek staropolski",
             "totalTime": 2700,
+            "rating": 4.7,
+            "numberOfRatings": 798,
             "descriptiveAssets": [{"square": "https://assets.tmecosys.com/image/upload/{transformation}/img/a.jpg"}]
           }]
         }"""
@@ -61,6 +64,8 @@ class CookidooClientTest {
         assertEquals("r123", page.hits[0].id)
         assertEquals("Żurek staropolski", page.hits[0].title)
         assertEquals(2700, page.hits[0].totalSeconds)
+        assertEquals(4.7, page.hits[0].rating, 0.001)
+        assertEquals(798, page.hits[0].ratingCount)
         assertNotNull(page.hits[0].thumbnailUrl)
         assertTrue(page.hits[0].thumbnailUrl!!.contains("t_web_shared_recipe_221x240"))
 
@@ -98,10 +103,16 @@ class CookidooClientTest {
         val params = CookidooClient.buildSearchParams(
             CookidooSearchFilter(
                 query = "   ",
+                sortBy = CookidooSort.RATING,
+                categories = linkedSetOf("VrkNavCategory-RPF-002", "VrkNavCategory-RPF-011"),
                 difficulty = "easy",
                 maxTotalMinutes = 30,
                 maxPrepMinutes = 15,
-                topRated = true,
+                portions = 4,
+                ratings = setOf(4, 5),
+                ingredients = listOf("masło"),
+                excludeIngredients = listOf("mleko"),
+                tags = listOf("Wegetariańskie"),
                 languageOnly = true,
                 page = 2,
                 pageSize = 40,
@@ -111,21 +122,35 @@ class CookidooClientTest {
         assertFalse(params.containsKey("query"))
         assertEquals("pl", params["countries"])
         assertEquals("pl", params["languages"])
+        assertEquals("rating", params["sortby"])
+        assertEquals("VrkNavCategory-RPF-002,VrkNavCategory-RPF-011", params["categories"])
         assertEquals("easy", params["difficulty"])
         assertEquals("1800", params["totalTime"])
         assertEquals("900", params["preparationTime"])
+        assertEquals("4", params["portions"])
         assertEquals("5,4", params["ratings"])
+        assertEquals("masło", params["ingredients"])
+        assertEquals("mleko", params["excludeIngredients"])
+        assertEquals("Wegetariańskie", params["tags"])
         assertEquals("2", params["page"])
         assertEquals("40", params["limit"])
     }
 
     @Test
+    fun parseIngredientSuggestionsReadsTitles() {
+        val json = """{"ingredients":[{"title":"masło"},{"title":"mleko"},{"title":"masło"}]}"""
+        val res = CookidooClient.parseIngredientSuggestions(Json.parse(json) as Map<String, Any?>)
+        assertEquals(listOf("masło", "mleko"), res)
+    }
+
+    @Test
     fun buildCollectionSearchParamsAndParsesCatalogAndDetail() {
-        val params = CookidooClient.buildCollectionSearchParams("zupy", true, 1, 40, CookidooRegion.PL)
+        val params = CookidooClient.buildCollectionSearchParams("zupy", true, 1, 40, CookidooRegion.PL, CookidooSort.TITLE)
         assertEquals("collections", params["context"])
         assertEquals("zupy", params["query"])
         assertEquals("pl", params["countries"])
         assertEquals("pl", params["languages"])
+        assertEquals("title", params["sortby"])
         assertEquals("1", params["page"])
         assertEquals("40", params["limit"])
 
