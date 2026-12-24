@@ -30,6 +30,8 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     private class Item(val entry: ProgramEntry) {
         var seconds = entry.defaultS
         var celsius = entry.defaultC
+        var presetIndex = entry.defaultPreset
+        var presetLabel: TextView? = null
         lateinit var duration: TextView
         lateinit var finish: TextView
         var temperature: TextView? = null
@@ -69,7 +71,7 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     private fun card(i: Int, item: Item): LinearLayout {
         val e = item.entry
         val card = Ui.vertical(c)
-        card.minimumHeight = Ui.u(376)
+        card.minimumHeight = Ui.u(404)
         card.setPadding(Ui.u(20), Ui.u(18), Ui.u(20), Ui.u(18))
         item.card = card
         Ui.lift(card)
@@ -98,6 +100,21 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
             Ui.ellipsize(Ui.text(c, e.description, 14f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }, 3),
             Ui.lp(t = 8),
         )
+
+        if (e.presets.isNotEmpty()) {
+            val (pill, pLabel) = ProgramCatalog.presetPill(c) {
+                ProgramCatalog.showPresetPicker(a, e, item.presetIndex) { idx ->
+                    selected = i
+                    item.presetIndex = idx
+                    val pr = e.presets[idx]
+                    item.seconds = pr.seconds
+                    if (e.heated && pr.celsius > 0) item.celsius = pr.celsius
+                    refresh()
+                }
+            }
+            item.presetLabel = pLabel
+            card.addView(pill, Ui.lp(Ui.MATCH, Ui.WRAP, t = 8))
+        }
 
         if (e.showWater) {
             val w = Ui.vertical(c)
@@ -156,7 +173,8 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun start(it: Item) {
-        a.startJob(it.entry.make(it.seconds * 1000L, it.celsius))
+        val factory = it.entry.presets.getOrNull(it.presetIndex)?.make ?: it.entry.make
+        a.startJob(factory(it.seconds * 1000L, it.celsius))
     }
 
     private fun refreshStars() {
@@ -169,6 +187,7 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     private fun refresh() {
         refreshEnds()
         for ((i, it) in items.withIndex()) {
+            it.presetLabel?.text = it.entry.presets.getOrNull(it.presetIndex)?.label.orEmpty()
             it.duration.text = ProgramCatalog.formatDuration(it.seconds)
             it.temperature?.text = tr("%d °C", it.celsius)
             it.card.background = Ui.round(Ui.SURFACE, 24f, if (i == selected) Ui.ACCENT else Ui.SURFACE, 2.5f)

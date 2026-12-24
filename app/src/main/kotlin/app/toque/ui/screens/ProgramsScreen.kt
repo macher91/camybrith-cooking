@@ -26,6 +26,8 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
     private class CardState(val entry: ProgramEntry) {
         var seconds = entry.defaultS
         var celsius = entry.defaultC
+        var presetIndex = entry.defaultPreset
+        var presetLabel: TextView? = null
         lateinit var value: TextView
         lateinit var finish: TextView
         var temperature: TextView? = null
@@ -116,9 +118,26 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
 
             card.addView(Ui.ellipsize(Ui.title(c, e.name, 24f)), Ui.lp(t = 12))
             card.addView(
-                Ui.ellipsize(Ui.text(c, e.description, 14f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }, 3),
+                Ui.ellipsize(
+                    Ui.text(c, e.description, 14f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) },
+                    if (e.presets.isNotEmpty()) 2 else 3,
+                ),
                 Ui.lp(t = 4),
             )
+            if (e.presets.isNotEmpty()) {
+                val (pill, pLabel) = ProgramCatalog.presetPill(c) {
+                    ProgramCatalog.showPresetPicker(a, e, item.presetIndex) { idx ->
+                        selected = i
+                        item.presetIndex = idx
+                        val pr = e.presets[idx]
+                        item.seconds = pr.seconds
+                        if (e.heated && pr.celsius > 0) item.celsius = pr.celsius
+                        refresh()
+                    }
+                }
+                item.presetLabel = pLabel
+                card.addView(pill, Ui.lp(Ui.MATCH, Ui.WRAP, t = 8))
+            }
             if (e.showWater) {
                 val w = Ui.vertical(c)
                 w.background = Ui.round(Ui.COOL_SOFT, 16f)
@@ -150,7 +169,8 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
             }
             item.start = Ui.button(c, tr("Démarrer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 56, textSize = 19f) {
                 selected = i
-                a.startJob(e.make(item.seconds * 1000L, item.celsius))
+                val factory = e.presets.getOrNull(item.presetIndex)?.make ?: e.make
+                a.startJob(factory(item.seconds * 1000L, item.celsius))
             }
             card.addView(item.start, Ui.lp(t = 12))
             card.isClickable = true
@@ -189,6 +209,7 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
     private fun refresh() {
         refreshEnds()
         for ((i, item) in items.withIndex()) {
+            item.presetLabel?.text = item.entry.presets.getOrNull(item.presetIndex)?.label.orEmpty()
             item.value.text = ProgramCatalog.formatDuration(item.seconds)
             item.temperature?.text = tr("%d °C", item.celsius)
             item.card.background = Ui.round(Ui.SURFACE, 24f, if (i == selected) Ui.ACCENT else Ui.SURFACE, 2.5f)
@@ -243,7 +264,8 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
         if (items.isEmpty()) return false
         if (!a.snapshot.busy) {
             val item = items[selected]
-            a.startJob(item.entry.make(item.seconds * 1000L, item.celsius))
+            val factory = item.entry.presets.getOrNull(item.presetIndex)?.make ?: item.entry.make
+            a.startJob(factory(item.seconds * 1000L, item.celsius))
         }
         return true
     }
