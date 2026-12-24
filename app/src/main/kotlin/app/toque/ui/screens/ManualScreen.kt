@@ -15,6 +15,7 @@ import app.toque.core.machine.SafetyPolicy
 import app.toque.core.machine.Snapshot
 import app.toque.core.protocol.Direction
 import app.toque.core.machine.TemperatureTable
+import app.toque.core.smart.SmartProgram
 import app.toque.ui.HoldButton
 import app.toque.ui.Icon
 import app.toque.ui.MainActivity
@@ -56,8 +57,11 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     private lateinit var startBtn: LinearLayout
     private lateinit var hint: TextView
     private lateinit var turbo: HoldButton
+    private lateinit var presetsRow: LinearLayout
     private var live = false
-    private var wasLive = false
+    private var programJob = false
+    private var wasActive = false
+    private var ignoreSyncUntilMs = 0L
     private var pendingEdit = false
     private var timeEdited = false
     private var configuredSeconds = seconds
@@ -80,6 +84,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
         }
         // Durées toutes prêtes
         val presets = Ui.horizontal(c)
+        presetsRow = presets
         for ((k, sec) in intArrayOf(60, 300, 600).withIndex()) {
             val t = Ui.text(c, Ui.duration(sec), 13.5f, Ui.TEXT2, Ui.MEDIUM).apply { gravity = Gravity.CENTER }
             t.background = Ui.pressable(Ui.round(0, 16f, Ui.STROKE, 1.2f), 16f)
@@ -137,6 +142,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     }
 
     private fun setSeconds(sec: Int) {
+        if (programJob) return
         val max = ((if (speed > 6) Limits.MAX_MS_HIGH_SPEED else Limits.MAX_MS_DEFAULT) / 1000).toInt()
         seconds = sec.coerceIn(5, max)
         afterChange(0)
@@ -196,6 +202,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     }
 
     private fun change(card: Int, dir: Int) {
+        if (programJob) return
         when (card) {
             0 -> { seconds = nextSeconds(seconds, dir); afterChange(0) }
             1 -> {
@@ -211,6 +218,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     }
 
     private fun setReverse(r: Boolean) {
+        if (programJob) return
         if (r && speed > Limits.MAX_SPEED_REVERSE) {
             speed = Limits.MAX_SPEED_REVERSE
             a.toast(tr("En sens inverse, vitesse %d maximum", Limits.MAX_SPEED_REVERSE))
@@ -221,7 +229,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     }
 
     private fun setAccessory(acc: Accessory) {
-        if (live) return
+        if (live || programJob) return
         accessory = acc
         if (speed > acc.maxSpeed) {
             speed = acc.maxSpeed
@@ -237,7 +245,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
 
     private fun start() {
         val s = a.snapshot
-        if (s.state == JobState.PAUSED && s.kind?.name == "MANUAL") {
+        if (s.state == JobState.PAUSED) {
             a.machine.resume(s.hotBlendConfirmed) { a.refusal(it) }
             return
         }
@@ -247,6 +255,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
 
     private fun sendAdjust() {
         pendingEdit = false
+        ignoreSyncUntilMs = System.currentTimeMillis() + 700L
         val s = a.snapshot
         if (!s.jobActive || s.kind?.name != "MANUAL") return
         // La durée n'est renvoyée que si elle a été modifiée : changer la vitesse ne relance pas le minuteur.
@@ -261,6 +270,14 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
         }
     }
 
+    private fun speedLabel(sp: Int): String = when (sp) {
+        0 -> tr("En pause")
+        1 -> tr("Mijoter")
+        2, 3 -> tr("Mélanger")
+        in 4..6 -> tr("Hacher")
+        else -> tr("Mixer")
+    }
+
     private fun refresh() {
         val maxS = if (speed > 6) tr("max 15 min") else tr("max 99 min")
         timeCard.set(Ui.clock(seconds * 1000L), "", maxS)
@@ -270,12 +287,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
             tempCard.set("$t", "°C", if (t >= 100) tr("Ébullition") else if (t >= 60) tr("Cuisson") else tr("Tiédir"), Ui.tempColor(t))
         }
         tempScale.level = tempLevel
-        speedCard.set("$speed", "", when (speed) {
-            1 -> tr("Mijoter")
-            2, 3 -> tr("Mélanger")
-            in 4..6 -> tr("Hacher")
-            else -> tr("Mixer")
-        } + if (reverse) " · " + tr("inverse") else "")
+        speedCard.set("$speed", "", speedLabel(speed) + if (reverse) " · " + tr("inverse") else "")
         speedBar.level = speed
         speedBar.max = speedMax().first
         timeCard.select(selected == 0)
@@ -297,7 +309,8 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     }
 
     override fun onSnapshot(s: Snapshot) {
-        val target = if (s.jobActive && s.jobTempLevel > 0) TemperatureTable.current.celsius(s.jobTempLevel) else
+        val activeTargetC = if (s.jobExactTempC > 0) s.jobExactTempC else TemperatureTable.current.celsius(s.jobTempLevel)
+        val target = if (s.jobActive && activeTargetC > 0) activeTargetC else
             if (tempLevel > 0) TemperatureTable.current.celsius(tempLevel) else 0
         val cold = s.hasSample && s.actualTempC < 37 && a.isSmart()
         ring.set(if (s.hasSample) s.actualTempC else 0, target,
@@ -306,32 +319,70 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
         weight.text = if (s.hasSample) "${s.weightG} g" else "—"
         lid.text = if (!s.hasSample) "—" else if (s.lidOpen) tr("Ouvert") else tr("Fermé")
         lid.setTextColor(if (s.hasSample && s.lidOpen) Ui.WARN else if (s.hasSample) Ui.OK else Ui.TEXT2)
-        val manualJob = s.kind?.name == "MANUAL" && (s.state == JobState.RUNNING || s.state == JobState.STARTING || s.state == JobState.PAUSED)
+        val activeJob = s.state == JobState.RUNNING || s.state == JobState.STARTING || s.state == JobState.PAUSED
+        val isSmartProgram = s.jobExactTempC > 0 || SmartProgram.values().any { it.label == s.jobLabel }
+        val manualJob = activeJob && s.kind == JobKind.MANUAL && s.phaseCount <= 1 && !isSmartProgram
+        programJob = activeJob && !manualJob
         live = manualJob && s.state != JobState.PAUSED
-        tempCard.repeatEnabled = !live
-        speedCard.repeatEnabled = !live
+        timeCard.setEditable(!programJob)
+        tempCard.setEditable(!programJob)
+        speedCard.setEditable(!programJob)
+        tempCard.repeatEnabled = !live && !programJob
+        speedCard.repeatEnabled = !live && !programJob
         // Pendant la cuisson, vitesse et température ne changent qu'avec + et − (pas de saut d'un appui sur la barre).
-        speedBar.isEnabled = !live
-        tempScale.isEnabled = !live
-        if (live && !pendingEdit) {
-            // Pendant la cuisson, la carte Durée affiche le temps restant.
+        speedBar.isEnabled = !live && !programJob
+        tempScale.isEnabled = !live && !programJob
+        presetsRow.alpha = if (programJob) 0.4f else 1f
+        dirRow.alpha = if (programJob) 0.4f else 1f
+        accRow.alpha = if (live || programJob) 0.4f else 1f
+        if (programJob) {
+            val timeSub = if (s.preheating) tr("Préchauffage…") else tr("restant")
+            timeCard.set(Ui.clock(s.remainingMs), "", timeSub)
+            if (activeTargetC <= 0) {
+                tempCard.set("—", "", tr("Sans chauffe"), Ui.TEXT2)
+                tempScale.level = 0
+            } else {
+                tempCard.set(
+                    "$activeTargetC", "°C",
+                    if (activeTargetC >= 100) tr("Ébullition") else if (activeTargetC >= 60) tr("Cuisson") else tr("Tiédir"),
+                    Ui.tempColor(activeTargetC),
+                )
+                tempScale.level = TemperatureTable.current.levelAtMost(activeTargetC)
+            }
+            val dispSpeed = if (s.state == JobState.RUNNING) s.wireSpeed else s.jobSpeed
+            val speedSub = speedLabel(dispSpeed) + if (dispSpeed > 0 && s.jobReverse) " · " + tr("inverse") else ""
+            speedCard.set("$dispSpeed", "", speedSub)
+            speedBar.max = 10
+            speedBar.level = dispSpeed
+        } else if (manualJob && !pendingEdit && System.currentTimeMillis() >= ignoreSyncUntilMs) {
+            // Pendant la cuisson, la carte Durée affiche le temps restant et les paramètres suivent la machine.
             val remaining = ((s.remainingMs + 999) / 1000).toInt().coerceAtLeast(1)
-            if (remaining != seconds) {
+            val paramsChanged = s.jobSpeed > 0 && (speed != s.jobSpeed || tempLevel != s.jobTempLevel || reverse != s.jobReverse)
+            if (paramsChanged) {
+                speed = s.jobSpeed.coerceIn(1, 10)
+                tempLevel = s.jobTempLevel
+                reverse = s.jobReverse
+                seconds = remaining
+                refresh()
+                timeCard.set(Ui.clock(seconds * 1000L), "", tr("restant"))
+            } else if (live && remaining != seconds) {
                 seconds = remaining
                 timeCard.set(Ui.clock(seconds * 1000L), "", tr("restant"))
             }
         }
-        if (wasLive && !live && !manualJob) {
+        if (wasActive && !activeJob) {
             seconds = configuredSeconds
             refresh()
         }
-        wasLive = live
+        wasActive = activeJob
         val busy = s.busy
         startBtn.visibility = if (busy && s.state != JobState.PAUSED) View.GONE else View.VISIBLE
-        Ui.buttonText(startBtn)?.text = if (s.state == JobState.PAUSED && manualJob) tr("Reprendre") else tr("Démarrer")
+        Ui.buttonText(startBtn)?.text = if (s.state == JobState.PAUSED) tr("Reprendre") else tr("Démarrer")
         turbo.isEnabled = !busy || s.turboActive
         turbo.alpha = if (turbo.isEnabled) 1f else 0.35f
-        if (live) hint.text = tr("Réglages appliqués en direct")
+        if (programJob) {
+            hint.text = if (s.jobLabel.isNotEmpty()) "${s.jobLabel} · ${tr("Réglage fixe pour ce programme")}" else tr("Réglage fixe pour ce programme")
+        } else if (live) hint.text = tr("Réglages appliqués en direct")
         else if (!busy) refreshHintOnly()
     }
 
@@ -342,6 +393,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     }
 
     override fun onKnob(delta: Int): Boolean {
+        if (programJob) return false
         change(selected, delta)
         return true
     }
