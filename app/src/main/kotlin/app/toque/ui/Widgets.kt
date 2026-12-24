@@ -266,13 +266,20 @@ class TempRing(c: Context) : View(c) {
             canvas.drawLine(cx + (r1 * Math.cos(a)).toFloat(), cy + (r1 * Math.sin(a)).toFloat(),
                 cx + (r2 * Math.cos(a)).toFloat(), cy + (r2 * Math.sin(a)).toFloat(), arc)
         }
+        val innerR = rad - sw / 2f
+        val maxCenterW = innerR * 1.65f
+        val maxSubW = innerR * 1.50f
         text.typeface = Ui.LIGHT
         text.color = Ui.TEXT
         text.textSize = size * (if (center.length > 4) 0.2f else 0.27f)
+        val centerW = text.measureText(center)
+        if (centerW > maxCenterW && centerW > 0f) text.textSize *= maxCenterW / centerW
         canvas.drawText(center, cx, cy + size * 0.07f, text)
         text.typeface = Ui.REGULAR
         text.color = Ui.TEXT2
         text.textSize = size * 0.068f
+        val subW = text.measureText(sub)
+        if (subW > maxSubW && subW > 0f) text.textSize *= maxSubW / subW
         canvas.drawText(sub, cx, cy + size * 0.21f, text)
     }
 }
