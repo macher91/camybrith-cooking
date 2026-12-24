@@ -78,14 +78,20 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
 
         val head = Ui.horizontal(c)
         head.addView(
-            Ui.badge(c, e.icon, Ui.ACCENT, Ui.ACCENT_SOFT, 44),
-            LinearLayout.LayoutParams(Ui.u(44), Ui.u(44)).apply { rightMargin = Ui.u(10) },
+            Ui.badge(c, e.icon, Ui.ACCENT, Ui.ACCENT_SOFT, 42),
+            LinearLayout.LayoutParams(Ui.u(42), Ui.u(42)).apply { rightMargin = Ui.u(8) },
         )
         head.addView(
-            Ui.ellipsize(Ui.title(c, e.name, 21f), 2),
-            LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(8) },
+            Ui.ellipsize(Ui.title(c, e.name, 20.5f), 2),
+            LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(6) },
         )
-        val (starBox, starIcon) = ProgramCatalog.starButton(c, e.key in a.prefs.favoritePrograms, size = 40) {
+        if (e.measuringCup) {
+            head.addView(
+                ProgramCatalog.cupBadge(a, size = 36),
+                LinearLayout.LayoutParams(Ui.u(36), Ui.u(36)).apply { rightMargin = Ui.u(6) },
+            )
+        }
+        val (starBox, starIcon) = ProgramCatalog.starButton(c, e.key in a.prefs.favoritePrograms, size = 38) {
             if (ProgramCatalog.toggleFavorite(a, e.key)) {
                 refreshStars()
                 a.refreshTitle()
@@ -93,7 +99,7 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
         }
         item.starBox = starBox
         item.starIcon = starIcon
-        head.addView(starBox, LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)))
+        head.addView(starBox, LinearLayout.LayoutParams(Ui.u(38), Ui.u(38)))
         card.addView(head)
 
         card.addView(
@@ -180,7 +186,7 @@ class SmartProgramsScreen(a: MainActivity) : Screen(a) {
     private fun refreshStars() {
         val favs = a.prefs.favoritePrograms.toSet()
         for (it in items) {
-            ProgramCatalog.paintStar(it.starBox, it.starIcon, it.entry.key in favs, size = 40)
+            ProgramCatalog.paintStar(it.starBox, it.starIcon, it.entry.key in favs, size = 38)
         }
     }
 

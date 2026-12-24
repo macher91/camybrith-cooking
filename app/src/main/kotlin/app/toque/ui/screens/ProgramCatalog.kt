@@ -49,6 +49,8 @@ internal class ProgramEntry(
     val preheatUnknown: Boolean = false,
     /** Jauge d'eau 500 g dans le bol (vapeur). */
     val showWater: Boolean = false,
+    /** Gobelet doseur en place dans le couvercle. */
+    val measuringCup: Boolean = false,
     val presets: List<ProgramPreset> = emptyList(),
     val defaultPreset: Int = 0,
     val eggGrid: Boolean = false,
@@ -68,6 +70,7 @@ internal object ProgramCatalog {
             name = JobKind.KNEAD.label,
             description = tr("Pâtes à pain, pizza, brioche. Alterne sens inverse et normal à vitesse 4."),
             defaultS = 45, minS = 30, maxS = 120, stepS = 5,
+            measuringCup = true,
             presets = listOf(
                 ProgramPreset(
                     label = tr("Pâte molle"),
@@ -122,6 +125,7 @@ internal object ProgramCatalog {
                     defaultS = defS, minS = sp.minS, maxS = sp.maxS, stepS = sp.stepS,
                     heated = sp.heated, defaultC = sp.defaultC, minC = sp.minC, maxC = sp.maxC, stepC = sp.stepC,
                     preheatUnknown = sp.preheat,
+                    measuringCup = sp != SmartProgram.RICE,
                     presets = presets,
                     defaultPreset = defPreset,
                     eggGrid = eggGrid,
@@ -288,6 +292,19 @@ internal object ProgramCatalog {
         icon.set(if (fav) Icon.Kind.STAR_FILLED else Icon.Kind.STAR)
         icon.color = if (fav) Ui.ACCENT else Ui.TEXT3
         box.contentDescription = if (fav) tr("Retirer des favoris") else tr("Ajouter aux favoris")
+    }
+
+    fun cupBadge(a: MainActivity, size: Int = 36): FrameLayout {
+        val r = size / 2f
+        val box = FrameLayout(a)
+        box.background = Ui.pressable(Ui.round(Ui.COOL_SOFT, r), r)
+        val iconSize = (size * 0.52f).toInt()
+        box.addView(Icon(a, Icon.Kind.CUP, Ui.COOL), Ui.flp(Ui.u(iconSize), Ui.u(iconSize), Gravity.CENTER))
+        val tip = tr("Gobelet doseur en place")
+        box.contentDescription = tip
+        box.isClickable = true
+        box.tap { a.toast(tip, Ui.COOL) }
+        return box
     }
 
     fun presetPill(c: Context, onClick: () -> Unit): Pair<LinearLayout, TextView> {

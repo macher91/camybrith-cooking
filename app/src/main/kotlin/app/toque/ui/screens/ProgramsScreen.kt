@@ -108,6 +108,14 @@ class ProgramsScreen(a: MainActivity) : Screen(a) {
             val head = Ui.horizontal(c)
             head.addView(Ui.badge(c, e.icon, Ui.ACCENT, Ui.ACCENT_SOFT, 48))
             head.addView(Ui.spacer(c, weight = 1f), LinearLayout.LayoutParams(0, 1, 1f))
+            if (e.measuringCup) {
+                head.addView(
+                    ProgramCatalog.cupBadge(a, size = 40),
+                    LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)).apply {
+                        if (SmartProgram.available) rightMargin = Ui.u(8)
+                    },
+                )
+            }
             if (SmartProgram.available) {
                 val (starBox, _) = ProgramCatalog.starButton(c, fav = true, size = 40) {
                     if (ProgramCatalog.toggleFavorite(a, e.key)) rebuildCards()
