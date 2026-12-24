@@ -199,7 +199,7 @@ class CookidooSearchScreen(a: MainActivity) : Screen(a) {
             Ui.lift(this, 2f)
             val top = FrameLayout(c)
             top.addView(img, Ui.flp(Ui.MATCH, Ui.u(140)))
-            top.addView(badge, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.END, 8, 8, 8, 8))
+            top.addView(badge, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.END).apply { val m = Ui.u(8); setMargins(m, m, m, m) })
             addView(top, Ui.lp(Ui.MATCH, Ui.u(140)))
             val body = Ui.vertical(c)
             body.setPadding(Ui.u(12), Ui.u(10), Ui.u(12), Ui.u(12))
