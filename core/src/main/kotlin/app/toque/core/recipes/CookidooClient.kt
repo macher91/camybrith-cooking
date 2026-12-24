@@ -89,6 +89,12 @@ data class CookidooCollection(
     val isCustom: Boolean = false,
 )
 
+data class CookidooCollectionPage(
+    val collections: List<CookidooCollection>,
+    val total: Int,
+    val hasMore: Boolean = false,
+)
+
 class CookidooException(message: String, val authError: Boolean = false) : IOException(message)
 
 /**
@@ -200,6 +206,27 @@ class CookidooClient(
             ?: throw CookidooException(tr("Recette Cookidoo introuvable"))
         return Cookidoo.parseApiRecipe(json.obj())
             ?: throw CookidooException(tr("Recette Cookidoo illisible"))
+    }
+
+    fun searchCollections(
+        query: String = "",
+        languageOnly: Boolean = true,
+        page: Int = 0,
+        limit: Int = 40,
+    ): CookidooCollectionPage {
+        val params = buildCollectionSearchParams(query, languageOnly, page, limit, region)
+        val q = formEncode(params)
+        val url = "${region.baseUrl}/search/${region.searchLocale}?$q"
+        val json = requestJson(url) as? Map<*, *> ?: return CookidooCollectionPage(emptyList(), 0, false)
+        return parseCollectionSearchPage(json.obj(), page = page, limit = limit)
+    }
+
+    fun getCollectionDetails(collectionId: String): CookidooCollection {
+        val url = "${region.baseUrl}/collection/${region.language}/p/${encPath(collectionId)}"
+        val json = requestJson(url) as? Map<*, *>
+            ?: throw CookidooException(tr("Collection Cookidoo introuvable"))
+        return parseCollectionDetail(json.obj())
+            ?: throw CookidooException(tr("Collection Cookidoo illisible"))
     }
 
     fun getManagedCollections(): List<CookidooCollection> =
@@ -580,13 +607,36 @@ class CookidooClient(
             val params = LinkedHashMap<String, String>()
             val q = filter.query.trim()
             if (q.isNotEmpty()) params["query"] = q
-            if (filter.languageOnly) params["languages"] = region.searchLocale
+            if (filter.languageOnly) {
+                params["countries"] = region.countryCode
+                params["languages"] = region.searchLocale
+            }
             filter.difficulty?.takeIf { it.isNotBlank() }?.let { params["difficulty"] = it }
             filter.maxTotalMinutes?.takeIf { it > 0 }?.let { params["totalTime"] = (it * 60).toString() }
             filter.maxPrepMinutes?.takeIf { it > 0 }?.let { params["preparationTime"] = (it * 60).toString() }
             if (filter.topRated) params["ratings"] = "5,4"
             params["page"] = filter.page.coerceAtLeast(0).toString()
-            params["pageSize"] = filter.pageSize.coerceAtLeast(1).toString()
+            params["limit"] = filter.pageSize.coerceAtLeast(1).toString()
+            return params
+        }
+
+        fun buildCollectionSearchParams(
+            query: String,
+            languageOnly: Boolean,
+            page: Int,
+            limit: Int,
+            region: CookidooRegion,
+        ): Map<String, String> {
+            val params = LinkedHashMap<String, String>()
+            params["context"] = "collections"
+            val q = query.trim()
+            if (q.isNotEmpty()) params["query"] = q
+            if (languageOnly) {
+                params["countries"] = region.countryCode
+                params["languages"] = region.searchLocale
+            }
+            params["page"] = page.coerceAtLeast(0).toString()
+            params["limit"] = limit.coerceAtLeast(1).toString()
             return params
         }
 
@@ -607,6 +657,12 @@ class CookidooClient(
             return raw.replace("{transformation}", transform)
         }
 
+        private fun imageFromString(raw: String?, thumbnail: Boolean): String? {
+            if (raw.isNullOrBlank()) return null
+            val transform = if (thumbnail) "t_web_shared_recipe_221x240" else "t_web_rdp_recipe_584x480_1_5x"
+            return raw.replace("{transformation}", transform)
+        }
+
         private fun parseHit(o: Map<String, Any?>): CookidooHit? {
             val id = o.str("id").orEmpty()
             val title = Cookidoo.clean(o.str("title") ?: o.str("name").orEmpty())
@@ -617,11 +673,93 @@ class CookidooClient(
                 ?: 0
             val descAssets = o["descriptiveAssets"].list()
             val assetsObj = (o["assets"] as? Map<*, *>)?.obj()
+            val directImage = o.str("image")
             val thumb = Cookidoo.imageUrlFromAssets(descAssets, thumbnail = true)
                 ?: imageFromAssetsObject(assetsObj, thumbnail = true)
+                ?: imageFromString(directImage, thumbnail = true)
             val full = Cookidoo.imageUrlFromAssets(descAssets, thumbnail = false)
                 ?: imageFromAssetsObject(assetsObj, thumbnail = false)
+                ?: imageFromString(directImage, thumbnail = false)
             return CookidooHit(id, title, totalSeconds, thumb, full)
+        }
+
+        fun parseCollectionSearchPage(m: Map<String, Any?>, page: Int = 0, limit: Int = 40): CookidooCollectionPage {
+            val rawList = if (m.containsKey("data")) m["data"].list() else m["collections"].list()
+            val out = ArrayList<CookidooCollection>()
+            for (e in rawList) {
+                val o = (e as? Map<*, *>)?.obj() ?: continue
+                val id = o.str("id").orEmpty()
+                val title = Cookidoo.clean(o.str("title") ?: o.str("name").orEmpty())
+                if (id.isEmpty() || title.isEmpty()) continue
+                val desc = Cookidoo.clean(o.str("description").orEmpty())
+                val cover = Cookidoo.imageUrlFromAssets(o["descriptiveAssets"].list(), thumbnail = true)
+                    ?: imageFromAssetsObject((o["assets"] as? Map<*, *>)?.obj(), thumbnail = true)
+                    ?: imageFromString(o.str("image"), thumbnail = true)
+                out += CookidooCollection(
+                    id = id,
+                    title = title,
+                    recipeIds = emptyList(),
+                    description = desc,
+                    coverUrl = cover,
+                    recipes = emptyList(),
+                    isCustom = false,
+                )
+            }
+            val pagination = (m["pagination"] as? Map<*, *>)?.obj()
+            val total = m.int("total")
+                ?: m.int("nbHits")
+                ?: m.int("totalCount")
+                ?: m.int("totalHits")
+                ?: pagination?.int("total")
+                ?: 0
+            val totalPages = m.int("totalPages")
+                ?: m.int("nbPages")
+                ?: pagination?.int("totalPages")
+            val hasMore = when {
+                out.isEmpty() -> false
+                totalPages != null && totalPages > 0 -> page + 1 < totalPages
+                total > out.size -> (page + 1) * out.size < total
+                else -> out.size >= minOf(limit, 16)
+            }
+            val effectiveTotal = if (total > 0) total else out.size
+            return CookidooCollectionPage(out, effectiveTotal, hasMore)
+        }
+
+        fun parseCollectionDetail(m: Map<String, Any?>): CookidooCollection? {
+            val c = (m["collection"] as? Map<*, *>)?.obj() ?: m
+            val id = c.str("id").orEmpty()
+            val title = Cookidoo.clean(c.str("title") ?: c.str("name").orEmpty())
+            if (id.isEmpty()) return null
+            val desc = Cookidoo.clean(c.str("description").orEmpty())
+            val seen = LinkedHashSet<String>()
+            val recipes = ArrayList<CookidooHit>()
+            for (r in c["recipes"].list()) {
+                val ro = r.obj()
+                val rid = ro.str("id")?.takeIf { it.isNotBlank() } ?: continue
+                if (!seen.add(rid)) continue
+                recipes += parseHit(ro) ?: CookidooHit(rid, rid, 0, null, null)
+            }
+            for (ch in c["chapters"].list()) {
+                for (r in ch.obj()["recipes"].list()) {
+                    val ro = r.obj()
+                    val rid = ro.str("id")?.takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(rid)) continue
+                    recipes += parseHit(ro) ?: CookidooHit(rid, rid, 0, null, null)
+                }
+            }
+            val rawCover = imageFromString(c.str("image"), thumbnail = true)
+                ?: imageFromAssetsObject((c["assets"] as? Map<*, *>)?.obj(), thumbnail = true)
+                ?: Cookidoo.imageUrlFromAssets(c["descriptiveAssets"].list(), thumbnail = true)
+            val cover = rawCover ?: recipes.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+            return CookidooCollection(
+                id = id,
+                title = title,
+                recipeIds = seen.toList(),
+                description = desc,
+                coverUrl = cover,
+                recipes = recipes,
+                isCustom = false,
+            )
         }
 
         fun parseSearchPage(m: Map<String, Any?>, page: Int = 0, pageSize: Int = 40): CookidooSearchPage {

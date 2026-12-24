@@ -842,12 +842,10 @@
   "Recommandées": "Recommended",
   "Collections": "Collections",
   "Collection": "Collection",
-  "Collections Cookidoo": "Cookidoo collections",
   "Mes listes": "My lists",
   "Recettes créées": "Created recipes",
   "Créée": "Created",
   "Importer la collection": "Import collection",
-  "Importer (%d)": "Import (%d)",
   "Charger plus": "Load more",
   "Ma langue": "My language",
   "Prép. ≤ 15 min": "Prep ≤ 15 min",
@@ -866,5 +864,11 @@
   "%d éléments": "%d items",
   "Import en cours… %d / %d": "Importing… %d / %d",
   "%d importées (%d en échec)": "%d imported (%d failed)",
-  "Toutes ces recettes sont déjà importées": "All these recipes are already imported"
+  "Toutes ces recettes sont déjà importées": "All these recipes are already imported",
+  "Catalogue": "Catalog",
+  "Collections enregistrées": "Saved collections",
+  "Chargement des recettes…": "Loading recipes…",
+  "Rechercher une collection…": "Search Cookidoo collections…",
+  "Collection Cookidoo introuvable": "Cookidoo collection not found",
+  "Collection Cookidoo illisible": "Unreadable Cookidoo collection"
 }

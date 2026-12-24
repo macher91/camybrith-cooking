@@ -9,6 +9,7 @@ import app.toque.core.i18n.tr
 import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.CookidooClient
 import app.toque.core.recipes.CookidooCollection
+import app.toque.core.recipes.CookidooCollectionPage
 import app.toque.core.recipes.CookidooException
 import app.toque.core.recipes.CookidooHit
 import app.toque.core.recipes.CookidooRegion
@@ -81,6 +82,17 @@ class CookidooSync(
 
     fun search(query: String, page: Int = 0): CookidooSearchPage =
         search(CookidooSearchFilter(query = query, page = page, pageSize = 40))
+
+    fun searchCollections(
+        query: String = "",
+        languageOnly: Boolean = true,
+        page: Int = 0,
+        limit: Int = 40,
+    ): CookidooCollectionPage =
+        client().searchCollections(query, languageOnly, page, limit)
+
+    fun loadCollectionDetails(collectionId: String): CookidooCollection =
+        client().getCollectionDetails(collectionId)
 
     fun loadRecommendedToday(
         difficulty: String? = null,

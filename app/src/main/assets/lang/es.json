@@ -822,12 +822,10 @@
   "Recommandées": "Recomendadas",
   "Collections": "Colecciones",
   "Collection": "Colección",
-  "Collections Cookidoo": "Colecciones Cookidoo",
   "Mes listes": "Mis listas",
   "Recettes créées": "Recetas creadas",
   "Créée": "Creada",
   "Importer la collection": "Importar colección",
-  "Importer (%d)": "Importar (%d)",
   "Charger plus": "Cargar más",
   "Ma langue": "Mi idioma",
   "Prép. ≤ 15 min": "Prep. ≤ 15 min",
@@ -846,5 +844,11 @@
   "%d éléments": "%d elementos",
   "Import en cours… %d / %d": "Importando… %d / %d",
   "%d importées (%d en échec)": "%d importadas (%d con error)",
-  "Toutes ces recettes sont déjà importées": "Todas estas recetas ya están importadas"
+  "Toutes ces recettes sont déjà importées": "Todas estas recetas ya están importadas",
+  "Catalogue": "Catálogo",
+  "Collections enregistrées": "Colecciones guardadas",
+  "Chargement des recettes…": "Cargando recetas…",
+  "Rechercher une collection…": "Buscar colecciones en Cookidoo…",
+  "Collection Cookidoo introuvable": "Colección de Cookidoo no encontrada",
+  "Collection Cookidoo illisible": "Colección de Cookidoo ilegible"
 }

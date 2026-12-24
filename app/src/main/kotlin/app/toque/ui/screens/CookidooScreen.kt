@@ -36,8 +36,8 @@ import java.util.concurrent.Executors
 /**
  * Espace dédié Cookidoo :
  *  - Recommandées (Ma semaine + recettes les mieux notées du jour, filtres rapides, pagination infinie)
- *  - Recettes (recherche avec ou sans mot-clé, filtres complets, > 20 résultats via pagination infinie, import en lot)
- *  - Collections (collections Cookidoo, listes perso, recettes créées, navigation et import complet d'une collection)
+ *  - Recettes (recherche avec ou sans mot-clé, filtres complets, > 20 résultats via limit=40 + pagination infinie)
+ *  - Collections (catalogue public Cookidoo, collections enregistrées, listes perso, recettes créées et import complet d'une collection)
  */
 class CookidooScreen(a: MainActivity) : Screen(a) {
     override val title = tr("Cookidoo")
@@ -60,7 +60,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private lateinit var recPlannedBox: LinearLayout
     private lateinit var recPlannedRow: LinearLayout
     private lateinit var recStatus: TextView
-    private lateinit var recImportBtn: LinearLayout
     private lateinit var recMoreBtn: View
     private lateinit var recGrid: GridView
     private val recAdapter = HitAdapter({ recHits })
@@ -82,7 +81,6 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private lateinit var searchInput: EditText
     private lateinit var searchChips: LinearLayout
     private lateinit var searchStatus: TextView
-    private lateinit var searchImportBtn: LinearLayout
     private lateinit var searchMoreBtn: View
     private lateinit var searchGrid: GridView
     private val searchAdapter = HitAdapter({ searchHits })
@@ -99,12 +97,15 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private var filterTopRated = false
     private var filterLangOnly = true
 
-    // --- Tab 2: Collections & created recipes
+    // --- Tab 2: Collections (public catalog + personal lists + created recipes)
     private lateinit var colView: FrameLayout
     private lateinit var colListView: LinearLayout
     private lateinit var colDetailView: LinearLayout
+    private lateinit var colSearchBar: LinearLayout
+    private lateinit var colSearchInput: EditText
     private lateinit var colChips: LinearLayout
     private lateinit var colStatus: TextView
+    private lateinit var colMoreBtn: View
     private lateinit var colGrid: GridView
     private lateinit var colDetailTitle: TextView
     private lateinit var colDetailCount: TextView
@@ -113,14 +114,22 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     private lateinit var colDetailGrid: GridView
     private val colListAdapter = CollectionsAdapter()
     private val colDetailAdapter = HitAdapter({ openCollection?.recipes.orEmpty() })
+    private var catalogCols: List<CookidooCollection> = emptyList()
+    private var catalogNextPage = 0
+    private var catalogHasMore = false
+    private var catalogLoading = false
+    private var catalogLoadedOnce = false
+    private var catalogGen = 0
+    private var catalogLangOnly = true
     private var managedCols: List<CookidooCollection> = emptyList()
     private var customCols: List<CookidooCollection> = emptyList()
     private var createdRecipes: List<Cookidoo.ApiRecipeResult> = emptyList()
     private var colItems: List<ColEntry> = emptyList()
-    private var colFilter = COL_ALL
-    private var colLoading = false
-    private var colLoadedOnce = false
+    private var colFilter = COL_CATALOG
+    private var colPersonalLoading = false
+    private var colPersonalLoadedOnce = false
     private var openCollection: CookidooCollection? = null
+    private var colDetailGen = 0
 
     private var importBusy = false
 
@@ -140,7 +149,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         if (a.prefs.cookidooLoggedIn) {
             Ui.chipText(regionChip).text = sync.regionLabel()
             refreshAdapters()
-            updateImportButtons()
+            updateCollectionImportButton()
         }
     }
 
@@ -229,7 +238,10 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         when (tab) {
             TAB_RECOMMENDED -> if (!recLoadedOnce && !recLoading) loadRecommended(reset = true)
             TAB_RECIPES -> if (!searchLoadedOnce && !searchLoading) runSearch(reset = true)
-            TAB_COLLECTIONS -> if (!colLoadedOnce && !colLoading) loadCollections()
+            TAB_COLLECTIONS -> {
+                if (colFilter == COL_CATALOG && !catalogLoadedOnce && !catalogLoading) loadCatalogCollections(reset = true)
+                else if (colFilter != COL_CATALOG && !colPersonalLoadedOnce && !colPersonalLoading) loadPersonalCollections()
+            }
         }
     }
 
@@ -237,7 +249,10 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         when (activeTab) {
             TAB_RECOMMENDED -> loadRecommended(reset = true)
             TAB_RECIPES -> runSearch(reset = true)
-            TAB_COLLECTIONS -> loadCollections()
+            TAB_COLLECTIONS -> {
+                if (colFilter == COL_CATALOG) loadCatalogCollections(reset = true)
+                else loadPersonalCollections()
+            }
         }
     }
 
@@ -261,14 +276,8 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         recPlannedBox.addView(plannedScroll, Ui.lp(Ui.MATCH, Ui.WRAP, b = 10))
         root.addView(recPlannedBox)
 
-        val statusRow = Ui.horizontal(c)
         recStatus = Ui.text(c, tr("Chargement des recommandations…"), 15f, Ui.TEXT2)
-        statusRow.addView(recStatus, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        recImportBtn = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.PLUS, height = 42, textSize = 14.5f) {
-            batchImportHits(recHits, recImportBtn, recStatus)
-        }.apply { visibility = View.GONE }
-        statusRow.addView(recImportBtn, Ui.lp(Ui.WRAP, Ui.WRAP, l = 10))
-        root.addView(statusRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        root.addView(recStatus, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
 
         recGrid = makeHitGrid(recAdapter, { recHits }) {
             if (recHasMore && !recLoading) loadRecommended(reset = false)
@@ -372,9 +381,8 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                         recHasMore = bundle.featured.hasMore
                         recNextPage = bundle.startPage + 1
                         recAdapter.notifyDataSetChanged()
-                        updateHitsStatus(recStatus, recHits.size, recTotal, recHasMore)
+                        updateHitsStatus(recStatus, recHits.size, recTotal)
                         recMoreBtn.visibility = if (recHasMore) View.VISIBLE else View.GONE
-                        updateImportButtons()
                     }
                 } else {
                     val res = sync.search(CookidooSearchFilter(
@@ -396,9 +404,8 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                         recHasMore = res.hasMore && added > 0
                         recNextPage = targetPage + 1
                         recAdapter.notifyDataSetChanged()
-                        updateHitsStatus(recStatus, recHits.size, recTotal, recHasMore)
+                        updateHitsStatus(recStatus, recHits.size, recTotal)
                         recMoreBtn.visibility = if (recHasMore) View.VISIBLE else View.GONE
-                        updateImportButtons()
                     }
                 }
             } catch (e: Exception) {
@@ -456,14 +463,8 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         root.addView(scroller, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
         renderSearchChips()
 
-        val statusRow = Ui.horizontal(c)
         searchStatus = Ui.text(c, "", 15f, Ui.TEXT2)
-        statusRow.addView(searchStatus, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        searchImportBtn = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.PLUS, height = 42, textSize = 14.5f) {
-            batchImportHits(searchHits, searchImportBtn, searchStatus)
-        }.apply { visibility = View.GONE }
-        statusRow.addView(searchImportBtn, Ui.lp(Ui.WRAP, Ui.WRAP, l = 10))
-        root.addView(statusRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        root.addView(searchStatus, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
 
         searchGrid = makeHitGrid(searchAdapter, { searchHits }) {
             if (searchHasMore && !searchLoading) runSearch(reset = false)
@@ -576,9 +577,8 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     }
                     searchNextPage = targetPage + 1
                     searchAdapter.notifyDataSetChanged()
-                    updateHitsStatus(searchStatus, searchHits.size, searchTotal, searchHasMore)
+                    updateHitsStatus(searchStatus, searchHits.size, searchTotal)
                     searchMoreBtn.visibility = if (searchHasMore) View.VISIBLE else View.GONE
-                    updateImportButtons()
                 }
             } catch (e: Exception) {
                 view.post {
@@ -591,7 +591,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         }.start()
     }
 
-    // ------------------------------------------------------------------ Tab 2: Collections & created recipes
+    // ------------------------------------------------------------------ Tab 2: Collections (public catalog + personal)
 
     private fun buildCollectionsTab(): FrameLayout {
         val host = FrameLayout(c)
@@ -608,6 +608,39 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             syncAllAccount()
         })
         colListView.addView(top, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+
+        // Search bar for public catalog collections
+        colSearchBar = Ui.horizontal(c)
+        val field = Ui.horizontal(c)
+        field.setPadding(Ui.u(18), 0, Ui.u(6), 0)
+        field.background = Ui.round(Ui.SURFACE, 25f)
+        Ui.lift(field, 2f)
+        field.addView(Icon(c, Icon.Kind.SEARCH, Ui.TEXT2).apply { strokeWidth = 2.1f }, LinearLayout.LayoutParams(Ui.u(20), Ui.u(20)).apply { rightMargin = Ui.u(10) })
+        colSearchInput = EditText(c).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.uf(16.5f))
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.TEXT3)
+            hint = tr("Rechercher une collection…")
+            background = null
+            setPadding(0, 0, 0, 0)
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setOnEditorActionListener { _, _, _ -> loadCatalogCollections(reset = true); true }
+        }
+        field.addView(colSearchInput, LinearLayout.LayoutParams(0, Ui.MATCH, 1f))
+        val clear = FrameLayout(c)
+        clear.background = Ui.pressable(Ui.round(Ui.SURFACE2, 18f), 18f)
+        clear.addView(Icon(c, Icon.Kind.CLOSE, Ui.TEXT2).apply { strokeWidth = 2.3f }, Ui.flp(Ui.u(15), Ui.u(15), Gravity.CENTER))
+        clear.isClickable = true
+        clear.contentDescription = tr("Effacer")
+        clear.tap { colSearchInput.setText(""); loadCatalogCollections(reset = true) }
+        field.addView(clear, LinearLayout.LayoutParams(Ui.u(36), Ui.u(36)))
+        colSearchBar.addView(field, LinearLayout.LayoutParams(0, Ui.u(48), 1f).apply { rightMargin = Ui.u(10) })
+        colSearchBar.addView(Ui.button(c, tr("Rechercher"), Ui.Style.SECONDARY, Icon.Kind.SEARCH, height = 48, textSize = 15f) {
+            loadCatalogCollections(reset = true)
+        })
+        colListView.addView(colSearchBar, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
 
         colStatus = Ui.text(c, "", 15f, Ui.TEXT2)
         colListView.addView(colStatus, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
@@ -630,8 +663,22 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     is ColEntry.Created -> openOrImportCreated(item.result)
                 }
             }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
+                override fun onScroll(view: AbsListView?, firstVisible: Int, visibleCount: Int, totalCount: Int) {
+                    if (colFilter == COL_CATALOG && totalCount > 0 && visibleCount > 0 && firstVisible + visibleCount >= totalCount - 3) {
+                        if (catalogHasMore && !catalogLoading) loadCatalogCollections(reset = false)
+                    }
+                }
+            })
         }
         colListView.addView(colGrid, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+
+        colMoreBtn = Ui.button(c, tr("Charger plus"), Ui.Style.SECONDARY, Icon.Kind.CHEVRON_DOWN, height = 46, textSize = 15f) {
+            if (colFilter == COL_CATALOG && catalogHasMore && !catalogLoading) loadCatalogCollections(reset = false)
+        }.apply { visibility = View.GONE }
+        colListView.addView(colMoreBtn, Ui.lp(Ui.WRAP, Ui.WRAP, t = 6).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
         host.addView(colListView, Ui.flp())
 
         // Collection detail view
@@ -646,7 +693,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         titleCol.addView(colDetailTitle)
         titleCol.addView(colDetailCount, Ui.lp(t = 2))
         bar.addView(titleCol, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(12) })
-        colDetailImportBtn = Ui.button(c, tr("Importer la collection"), Ui.Style.PRIMARY, Icon.Kind.PLUS, height = 46, textSize = 15f) {
+        colDetailImportBtn = Ui.button(c, tr("Importer la collection"), Ui.Style.PRIMARY, Icon.Kind.SYNC, height = 46, textSize = 15f) {
             val col = openCollection ?: return@button
             batchImportHits(col.recipes, colDetailImportBtn, colDetailStatus)
         }
@@ -670,56 +717,120 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             colChips.addView(Ui.toggleChip(c, label, colFilter == mode) {
                 colFilter = mode
                 renderColChips()
-                rebuildColItems()
+                colSearchBar.visibility = if (colFilter == COL_CATALOG) View.VISIBLE else View.GONE
+                if (colFilter == COL_CATALOG) {
+                    if (!catalogLoadedOnce && !catalogLoading) loadCatalogCollections(reset = true)
+                    else rebuildColItems()
+                } else {
+                    colMoreBtn.visibility = View.GONE
+                    if (!colPersonalLoadedOnce && !colPersonalLoading) loadPersonalCollections()
+                    else rebuildColItems()
+                }
             }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         }
-        add(tr("Toutes"), COL_ALL)
-        add(tr("Collections Cookidoo"), COL_MANAGED)
+        add(tr("Catalogue"), COL_CATALOG)
+        add(tr("Collections enregistrées"), COL_MANAGED)
         add(tr("Mes listes"), COL_CUSTOM)
         add(tr("Recettes créées"), COL_CREATED)
+        if (colFilter == COL_CATALOG) {
+            colChips.addView(Ui.toggleChip(c, tr("Ma langue"), catalogLangOnly) {
+                catalogLangOnly = !catalogLangOnly
+                renderColChips()
+                loadCatalogCollections(reset = true)
+            }, Ui.lp(Ui.WRAP, Ui.WRAP, l = 4, r = 8))
+        }
     }
 
     private fun rebuildColItems() {
         val out = ArrayList<ColEntry>()
-        if (colFilter == COL_ALL || colFilter == COL_MANAGED) {
-            for (col in managedCols) out += ColEntry.Col(col)
-        }
-        if (colFilter == COL_ALL || colFilter == COL_CUSTOM) {
-            for (col in customCols) out += ColEntry.Col(col)
-        }
-        if (colFilter == COL_ALL || colFilter == COL_CREATED) {
-            for (res in createdRecipes) out += ColEntry.Created(res)
+        when (colFilter) {
+            COL_CATALOG -> for (col in catalogCols) out += ColEntry.Col(col)
+            COL_MANAGED -> for (col in managedCols) out += ColEntry.Col(col)
+            COL_CUSTOM -> for (col in customCols) out += ColEntry.Col(col)
+            COL_CREATED -> for (res in createdRecipes) out += ColEntry.Created(res)
         }
         colItems = out
         colListAdapter.notifyDataSetChanged()
-        if (!colLoading) {
+        colMoreBtn.visibility = if (colFilter == COL_CATALOG && catalogHasMore && !catalogLoading) View.VISIBLE else View.GONE
+        val isLoading = if (colFilter == COL_CATALOG) catalogLoading else colPersonalLoading
+        if (!isLoading) {
             colStatus.text = if (colItems.isEmpty()) tr("Aucune collection trouvée.") else tr("%d éléments", colItems.size)
         }
     }
 
-    private fun loadCollections() {
-        if (colLoading) return
-        colLoading = true
+    private fun loadCatalogCollections(reset: Boolean) {
+        if (reset) {
+            a.hideKeyboard()
+            catalogGen++
+            catalogLoading = true
+            catalogNextPage = 0
+            colMoreBtn.visibility = View.GONE
+            colStatus.text = tr("Chargement des collections…")
+        } else {
+            if (catalogLoading || !catalogHasMore) return
+            catalogLoading = true
+            colStatus.text = tr("Chargement de la suite…")
+        }
+        val gen = catalogGen
+        val query = colSearchInput.text.toString().trim()
+        val langOnly = catalogLangOnly
+        val targetPage = catalogNextPage
+        Thread {
+            try {
+                val res = sync.searchCollections(query = query, languageOnly = langOnly, page = targetPage, limit = PAGE_SIZE)
+                view.post {
+                    if (gen != catalogGen) return@post
+                    catalogLoading = false
+                    catalogLoadedOnce = true
+                    if (reset) {
+                        catalogCols = res.collections.distinctBy { it.id }
+                        catalogHasMore = res.hasMore
+                        colGrid.setSelection(0)
+                    } else {
+                        val map = LinkedHashMap<String, CookidooCollection>(catalogCols.size + res.collections.size)
+                        for (col in catalogCols) map[col.id] = col
+                        for (col in res.collections) map.putIfAbsent(col.id, col)
+                        val added = map.size - catalogCols.size
+                        catalogCols = map.values.toList()
+                        catalogHasMore = res.hasMore && added > 0
+                    }
+                    catalogNextPage = targetPage + 1
+                    if (colFilter == COL_CATALOG) rebuildColItems()
+                }
+            } catch (e: Exception) {
+                view.post {
+                    if (gen != catalogGen) return@post
+                    catalogLoading = false
+                    colStatus.text = e.message ?: tr("Erreur Cookidoo")
+                    a.toast(colStatus.text.toString(), Ui.WARN)
+                }
+            }
+        }.start()
+    }
+
+    private fun loadPersonalCollections() {
+        if (colPersonalLoading) return
+        colPersonalLoading = true
         colStatus.text = tr("Chargement des collections…")
         Thread {
             try {
                 existingIds = a.app.recipes.ids()
                 val bundle = sync.loadCollections()
                 view.post {
-                    colLoading = false
-                    colLoadedOnce = true
+                    colPersonalLoading = false
+                    colPersonalLoadedOnce = true
                     managedCols = bundle.managed
                     customCols = bundle.custom
                     createdRecipes = bundle.created
-                    rebuildColItems()
+                    if (colFilter != COL_CATALOG) rebuildColItems()
                     openCollection?.let { cur ->
                         val updated = (managedCols + customCols).firstOrNull { it.id == cur.id }
-                        if (updated != null) openCollectionDetail(updated)
+                        if (updated != null && updated.recipes.isNotEmpty()) openCollectionDetail(updated)
                     }
                 }
             } catch (e: Exception) {
                 view.post {
-                    colLoading = false
+                    colPersonalLoading = false
                     colStatus.text = e.message ?: tr("Erreur Cookidoo")
                     a.toast(colStatus.text.toString(), Ui.WARN)
                 }
@@ -737,7 +848,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                 importBusy = false
                 existingIds = a.app.recipes.ids()
                 refreshAdapters()
-                updateImportButtons()
+                updateCollectionImportButton()
                 a.toast(r.message, if (r.ok) Ui.OK else Ui.WARN)
                 colStatus.text = r.message
             }
@@ -745,19 +856,52 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun openCollectionDetail(col: CookidooCollection) {
+        colDetailGen++
+        val gen = colDetailGen
         openCollection = col
         colDetailTitle.text = col.title.ifBlank { tr("Collection") }
-        colDetailCount.text = tr("%d recettes", col.recipes.size)
         colDetailStatus.text = col.description
         colDetailStatus.visibility = if (col.description.isNotBlank()) View.VISIBLE else View.GONE
         colListView.visibility = View.GONE
         colDetailView.visibility = View.VISIBLE
         colDetailAdapter.notifyDataSetChanged()
         colDetailGrid.setSelection(0)
-        updateCollectionImportButton()
+
+        if (col.recipes.isEmpty() && !col.isCustom) {
+            colDetailCount.text = tr("Chargement des recettes…")
+            colDetailImportBtn.visibility = View.GONE
+            Thread {
+                try {
+                    val loaded = sync.loadCollectionDetails(col.id)
+                    view.post {
+                        if (gen != colDetailGen) return@post
+                        openCollection = loaded
+                        colDetailTitle.text = loaded.title.ifBlank { col.title.ifBlank { tr("Collection") } }
+                        colDetailCount.text = tr("%d recettes", loaded.recipes.size)
+                        if (loaded.description.isNotBlank()) {
+                            colDetailStatus.text = loaded.description
+                            colDetailStatus.visibility = View.VISIBLE
+                        }
+                        colDetailAdapter.notifyDataSetChanged()
+                        updateCollectionImportButton()
+                    }
+                } catch (e: Exception) {
+                    view.post {
+                        if (gen != colDetailGen) return@post
+                        val msg = e.message ?: tr("Erreur Cookidoo")
+                        colDetailCount.text = msg
+                        a.toast(msg, Ui.WARN)
+                    }
+                }
+            }.start()
+        } else {
+            colDetailCount.text = tr("%d recettes", col.recipes.size)
+            updateCollectionImportButton()
+        }
     }
 
     private fun closeCollectionDetail() {
+        colDetailGen++
         openCollection = null
         colDetailView.visibility = View.GONE
         colListView.visibility = View.VISIBLE
@@ -802,25 +946,12 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         })
     }
 
-    private fun updateHitsStatus(tv: TextView, shown: Int, total: Int, hasMore: Boolean) {
+    private fun updateHitsStatus(tv: TextView, shown: Int, total: Int) {
         tv.text = when {
             shown == 0 -> tr("Aucune recette trouvée.")
             total > shown -> tr("%d affichées sur %s", shown, String.format(I18n.locale, "%,d", total))
-            hasMore -> tr("%d recettes affichées", shown)
             else -> tr("%d recettes affichées", shown)
         }
-    }
-
-    private fun updateImportButtons() {
-        val recNew = recHits.count { (Cookidoo.ID_PREFIX + it.id) !in existingIds }
-        recImportBtn.visibility = if (recNew > 0) View.VISIBLE else View.GONE
-        Ui.buttonText(recImportBtn)?.text = tr("Importer (%d)", recNew)
-
-        val searchNew = searchHits.count { (Cookidoo.ID_PREFIX + it.id) !in existingIds }
-        searchImportBtn.visibility = if (searchNew > 0) View.VISIBLE else View.GONE
-        Ui.buttonText(searchImportBtn)?.text = tr("Importer (%d)", searchNew)
-
-        updateCollectionImportButton()
     }
 
     private fun refreshAdapters() {
@@ -855,7 +986,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     importBusy = false
                     existingIds = existingIds + recipe.id
                     refreshAdapters()
-                    updateImportButtons()
+                    updateCollectionImportButton()
                     a.push(RecipeScreen(a, recipe))
                 }
             } catch (e: Exception) {
@@ -883,7 +1014,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     importBusy = false
                     existingIds = existingIds + recipe.id
                     refreshAdapters()
-                    updateImportButtons()
+                    updateCollectionImportButton()
                     a.push(RecipeScreen(a, recipe))
                 }
             } catch (e: Exception) {
@@ -918,7 +1049,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     Ui.setButtonEnabled(button, true)
                     existingIds = a.app.recipes.ids()
                     refreshAdapters()
-                    updateImportButtons()
+                    updateCollectionImportButton()
                     val msg = if (failed > 0) tr("%d importées (%d en échec)", imported, failed)
                     else tr("%d nouvelles recettes Cookidoo importées", imported)
                     statusView.text = msg
@@ -930,7 +1061,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
                     Ui.setButtonEnabled(button, true)
                     existingIds = a.app.recipes.ids()
                     refreshAdapters()
-                    updateImportButtons()
+                    updateCollectionImportButton()
                     val msg = e.message ?: tr("Erreur Cookidoo")
                     statusView.text = msg
                     a.toast(msg, Ui.WARN)
@@ -1074,8 +1205,13 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             desc.visibility = if (col.description.isNotBlank()) VISIBLE else INVISIBLE
             Ui.chipText(typeBadge).text = if (col.isCustom) tr("Mes listes") else tr("Cookidoo")
             Ui.chipText(typeBadge).setTextColor(if (col.isCustom) Ui.COOL else Ui.TEXT)
-            Ui.chipText(countBadge).text = tr("%d recettes", col.recipes.size)
-            Ui.chipText(countBadge).setTextColor(Ui.ACCENT)
+            if (col.recipes.isNotEmpty() || col.isCustom) {
+                countBadge.visibility = VISIBLE
+                Ui.chipText(countBadge).text = tr("%d recettes", col.recipes.size)
+                Ui.chipText(countBadge).setTextColor(Ui.ACCENT)
+            } else {
+                countBadge.visibility = GONE
+            }
             placeholder.background = Ui.gradient(Ui.placeholderColors(col.id), 0f)
             placeholderText.text = Ui.initials(label)
             loadCover(col.coverUrl.orEmpty())
@@ -1087,6 +1223,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
             desc.visibility = if (desc.text.isNotEmpty()) VISIBLE else INVISIBLE
             Ui.chipText(typeBadge).text = tr("Créée")
             Ui.chipText(typeBadge).setTextColor(Ui.COOL)
+            countBadge.visibility = VISIBLE
             Ui.chipText(countBadge).text = if (imported) tr("Importée") else tr("Importer")
             Ui.chipText(countBadge).setTextColor(if (imported) Ui.OK else Ui.ACCENT)
             placeholder.background = Ui.gradient(Ui.placeholderColors(res.recipe.id), 0f)
@@ -1118,7 +1255,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         private const val TAB_RECOMMENDED = 0
         private const val TAB_RECIPES = 1
         private const val TAB_COLLECTIONS = 2
-        private const val COL_ALL = 0
+        private const val COL_CATALOG = 0
         private const val COL_MANAGED = 1
         private const val COL_CUSTOM = 2
         private const val COL_CREATED = 3

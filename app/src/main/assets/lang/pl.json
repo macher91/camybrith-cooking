@@ -842,12 +842,10 @@
   "Recommandées": "Polecane dzisiaj",
   "Collections": "Katalogi",
   "Collection": "Katalog",
-  "Collections Cookidoo": "Zapisane katalogi",
   "Mes listes": "Moje listy",
   "Recettes créées": "Własne przepisy",
   "Créée": "Własny",
   "Importer la collection": "Zaimportuj cały katalog",
-  "Importer (%d)": "Zaimportuj (%d)",
   "Charger plus": "Załaduj więcej",
   "Ma langue": "Tylko mój język",
   "Prép. ≤ 15 min": "Praca ≤ 15 min",
@@ -866,5 +864,11 @@
   "%d éléments": "%d pozycji",
   "Import en cours… %d / %d": "Importowanie… %d / %d",
   "%d importées (%d en échec)": "Zaimportowano %d (błędy: %d)",
-  "Toutes ces recettes sont déjà importées": "Wszystkie te przepisy są już zaimportowane"
+  "Toutes ces recettes sont déjà importées": "Wszystkie te przepisy są już zaimportowane",
+  "Catalogue": "Katalog Cookidoo",
+  "Collections enregistrées": "Zapisane kolekcje",
+  "Chargement des recettes…": "Ładowanie przepisów…",
+  "Rechercher une collection…": "Szukaj katalogu w Cookidoo…",
+  "Collection Cookidoo introuvable": "Nie znaleziono katalogu Cookidoo",
+  "Collection Cookidoo illisible": "Nieczytelny katalog Cookidoo"
 }

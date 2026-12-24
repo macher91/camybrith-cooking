@@ -109,13 +109,64 @@ class CookidooClientTest {
             CookidooRegion.PL,
         )
         assertFalse(params.containsKey("query"))
+        assertEquals("pl", params["countries"])
         assertEquals("pl", params["languages"])
         assertEquals("easy", params["difficulty"])
         assertEquals("1800", params["totalTime"])
         assertEquals("900", params["preparationTime"])
         assertEquals("5,4", params["ratings"])
         assertEquals("2", params["page"])
-        assertEquals("40", params["pageSize"])
+        assertEquals("40", params["limit"])
+    }
+
+    @Test
+    fun buildCollectionSearchParamsAndParsesCatalogAndDetail() {
+        val params = CookidooClient.buildCollectionSearchParams("zupy", true, 1, 40, CookidooRegion.PL)
+        assertEquals("collections", params["context"])
+        assertEquals("zupy", params["query"])
+        assertEquals("pl", params["countries"])
+        assertEquals("pl", params["languages"])
+        assertEquals("1", params["page"])
+        assertEquals("40", params["limit"])
+
+        val catalogJson = """{
+          "data": [{
+            "id": "col453923",
+            "title": "Hity 2026",
+            "description": "Najlepsze przepisy",
+            "image": "https://assets.tmecosys.com/image/upload/{transformation}/img/c.jpg",
+            "descriptiveAssets": [{"square": "https://assets.tmecosys.com/image/upload/{transformation}/img/c2.jpg"}]
+          }]
+        }"""
+        val page = CookidooClient.parseCollectionSearchPage(Json.parse(catalogJson) as Map<String, Any?>, page = 0, limit = 40)
+        assertEquals(1, page.collections.size)
+        assertEquals("col453923", page.collections[0].id)
+        assertEquals("Hity 2026", page.collections[0].title)
+        assertEquals("Najlepsze przepisy", page.collections[0].description)
+        assertTrue(page.collections[0].coverUrl!!.contains("t_web_shared_recipe_221x240"))
+        assertFalse(page.hasMore)
+
+        val detailJson = """{
+          "collection": {
+            "id": "col453923",
+            "title": "Hity 2026",
+            "description": "Opis",
+            "image": "https://assets.tmecosys.com/image/upload/{transformation}/img/col.jpg",
+            "recipes": [{
+              "id": "r46433",
+              "title": "Pasta warzywna",
+              "image": "https://assets.tmecosys.com/image/upload/{transformation}/img/r.jpg",
+              "totalTime": 900
+            }]
+          }
+        }"""
+        val col = CookidooClient.parseCollectionDetail(Json.parse(detailJson) as Map<String, Any?>)!!
+        assertEquals("col453923", col.id)
+        assertEquals(1, col.recipes.size)
+        assertEquals("r46433", col.recipes[0].id)
+        assertEquals(900, col.recipes[0].totalSeconds)
+        assertTrue(col.recipes[0].thumbnailUrl!!.contains("t_web_shared_recipe_221x240"))
+        assertEquals(listOf("r46433"), col.recipeIds)
     }
 
     @Test
