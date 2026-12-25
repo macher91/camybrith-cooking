@@ -284,7 +284,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 10))
 
         // ---- Cookidoo
-        val cookidoo = section("Cookidoo", Icon.Kind.BOOK)
+        val cookidoo = section("Cookidoo", Icon.Kind.COOKIDOO)
         val cSync = CookidooSync(a.prefs, a.app.recipes, a.app.log)
         cookidoo.addView(Ui.text(c, tr("Connectez votre compte Cookidoo pour rechercher, importer et synchroniser vos collections, vos recettes créées et Ma semaine (conversion automatique pour le Monsieur Cuisine Smart)."),
             15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) })
@@ -353,7 +353,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                         }
                     }.start()
                 }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
-                actions.addView(Ui.button(c, tr("Ouvrir Cookidoo"), Ui.Style.SECONDARY, Icon.Kind.CLOUD, height = 54) {
+                actions.addView(Ui.button(c, tr("Ouvrir Cookidoo"), Ui.Style.SECONDARY, Icon.Kind.COOKIDOO, height = 54) {
                     a.open(Section.COOKIDOO)
                 }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
                 actions.addView(Ui.button(c, tr("Déconnexion"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 54) {

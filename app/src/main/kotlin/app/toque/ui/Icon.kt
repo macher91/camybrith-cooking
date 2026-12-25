@@ -12,7 +12,7 @@ class Icon(context: Context, var kind: Kind, color: Int) : View(context) {
     enum class Kind {
         BACK, SEARCH, PLAY, PAUSE, STOP, THERMO, SPEED, CLOCK, REVERSE, SCALE, BOOK, STAR, STAR_FILLED,
         SETTINGS, PLUS, MINUS, CHECK, CLOSE, KNEAD, STEAM, FLAME, BOLT, SYNC, LID, WARNING, HOME, WHISK,
-        CHEVRON, LINK, INFO, POT, TIMER, GRID, SLIDERS, HAT, FORWARD, BLADE, PLATE, DROP, CHEVRON_DOWN, FRIDGE, CUP, CLOUD, SPOTIFY,
+        CHEVRON, LINK, INFO, POT, TIMER, GRID, SLIDERS, HAT, FORWARD, BLADE, PLATE, DROP, CHEVRON_DOWN, FRIDGE, CUP, COOKIDOO, SPOTIFY,
     }
 
     /** Épaisseur du trait, en unités de la grille 24 × 24. */
@@ -191,17 +191,23 @@ class Icon(context: Context, var kind: Kind, color: Int) : View(context) {
                 canvas.drawLine(10.5f, 10.5f, 14f, 10.5f, stroke)
                 canvas.drawLine(11f, 14.5f, 13.8f, 14.5f, stroke)
             }
-            Kind.CLOUD -> {
-                p.moveTo(6.5f, 18.5f)
-                p.lineTo(17.5f, 18.5f)
-                p.cubicTo(20f, 18.5f, 21.5f, 16.8f, 21.5f, 14.5f)
-                p.cubicTo(21.5f, 12.4f, 19.9f, 10.7f, 17.8f, 10.5f)
-                p.cubicTo(17.2f, 7.2f, 14.4f, 5f, 11.2f, 5f)
-                p.cubicTo(7.7f, 5f, 5f, 7.6f, 4.7f, 11f)
-                p.cubicTo(3.1f, 11.6f, 2.2f, 13.1f, 2.2f, 14.8f)
-                p.cubicTo(2.2f, 16.9f, 4f, 18.5f, 6.5f, 18.5f)
+            Kind.COOKIDOO -> {
+                p.moveTo(7.4f, 4.7f)
+                p.lineTo(9.8f, 3.8f); p.lineTo(10.3f, 3.2f); p.lineTo(13.7f, 3.2f); p.lineTo(14.2f, 3.8f); p.lineTo(16.6f, 4.7f)
+                p.quadTo(16.4f, 10.0f, 15.3f, 13.8f)
+                p.lineTo(17.1f, 13.8f); p.quadTo(18.0f, 13.8f, 18.3f, 14.8f)
+                p.lineTo(19.4f, 18.8f); p.quadTo(19.8f, 20.5f, 18.0f, 20.5f)
+                p.lineTo(6.0f, 20.5f); p.quadTo(4.2f, 20.5f, 4.6f, 18.8f)
+                p.lineTo(5.7f, 14.8f); p.quadTo(6.0f, 13.8f, 6.9f, 13.8f)
+                p.lineTo(8.7f, 13.8f)
+                p.quadTo(7.6f, 10.0f, 7.4f, 4.7f)
                 p.close()
                 canvas.drawPath(p, stroke)
+                canvas.drawLine(7.6f, 6.5f, 16.4f, 6.5f, stroke)
+                rect.set(11.1f, 6.5f, 12.9f, 12.3f); canvas.drawRoundRect(rect, 0.7f, 0.7f, fill)
+                p.reset()
+                p.moveTo(7.6f, 16.0f); p.lineTo(16.4f, 16.0f); p.lineTo(17.0f, 18.4f); p.lineTo(7.0f, 18.4f); p.close()
+                canvas.drawPath(p, fill)
             }
             Kind.SPOTIFY -> {
                 canvas.drawCircle(12f, 12f, 9.5f, stroke)

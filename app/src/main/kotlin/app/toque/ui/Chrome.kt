@@ -31,7 +31,7 @@ enum class Section(val icon: Icon.Kind, private val fr: String, private val menu
     HOME(Icon.Kind.HOME, trKey("Accueil")),
     RECIPES(Icon.Kind.BOOK, trKey("Recettes")),
     THERMOMIX(Icon.Kind.HAT, trKey("Thermomix")),
-    COOKIDOO(Icon.Kind.CLOUD, trKey("Cookidoo")),
+    COOKIDOO(Icon.Kind.COOKIDOO, trKey("Cookidoo")),
     SPOTIFY(Icon.Kind.SPOTIFY, trKey("Spotify")),
     MANUAL(Icon.Kind.POT, trKey("Cuisson"), trKey("Cuisson (menu)")),
     PROGRAMS(Icon.Kind.GRID, trKey("Programmes")),

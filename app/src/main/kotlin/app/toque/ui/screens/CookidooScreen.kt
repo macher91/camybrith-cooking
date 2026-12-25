@@ -194,7 +194,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         val card = Ui.card(c, radius = 26f)
         card.gravity = Gravity.CENTER_HORIZONTAL
         card.setPadding(Ui.u(36), Ui.u(34), Ui.u(36), Ui.u(34))
-        card.addView(Ui.badge(c, Icon.Kind.CLOUD, Ui.ACCENT, Ui.ACCENT_SOFT, size = 68), Ui.lp(Ui.u(68), Ui.u(68), b = 16))
+        card.addView(Ui.badge(c, Icon.Kind.COOKIDOO, Ui.ACCENT, Ui.ACCENT_SOFT, size = 68), Ui.lp(Ui.u(68), Ui.u(68), b = 16))
         card.addView(Ui.title(c, tr("Cookidoo"), 30f).apply { gravity = Gravity.CENTER }, Ui.lp(Ui.WRAP, Ui.WRAP, b = 10))
         card.addView(
             Ui.text(
@@ -230,7 +230,7 @@ class CookidooScreen(a: MainActivity) : Screen(a) {
         ) { pick -> switchTab(pick, loadIfNeeded = true) }
         header.addView(seg, Ui.lp(Ui.WRAP, Ui.WRAP))
         header.addView(Ui.spacer(c, weight = 1f))
-        regionChip = Ui.chip(c, sync.regionLabel(), Icon.Kind.CLOUD, Ui.TEXT2, Ui.SURFACE2, size = 14f)
+        regionChip = Ui.chip(c, sync.regionLabel(), Icon.Kind.COOKIDOO, Ui.TEXT2, Ui.SURFACE2, size = 14f)
         header.addView(regionChip, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
         header.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.SYNC, height = 46, textSize = 18f) {
             refreshActiveTab()
