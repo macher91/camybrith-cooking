@@ -24,6 +24,9 @@ import app.toque.core.machine.RobotModel
 import app.toque.core.machine.TemperatureTable
 import app.toque.core.machine.RootShell
 import app.toque.core.machine.Snapshot
+import app.toque.core.ring.KnobGradient
+import app.toque.core.ring.KnobMode
+import app.toque.core.ring.KnobSwatch
 import app.toque.core.spotify.SpotifyClient
 import app.toque.core.time.ZoneLookup
 import app.toque.core.update.Release
@@ -122,12 +125,99 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             15f, Ui.TEXT3).apply { setLineSpacing(0f, 1.15f) }, Ui.lp(t = 10))
         // Anneau de la molette
         display.addView(Ui.label(c, tr("Molette"), Ui.TEXT2, 12f), Ui.lp(t = 24, b = 4))
+        val knobGradientBox = Ui.vertical(c)
         display.addView(toggle(tr("Couleurs sur la molette"), a.prefs.knobColours) {
             a.prefs.knobColours = it
+            knobGradientBox.visibility = if (it) View.VISIBLE else View.GONE
             a.refreshKnob()
         }, Ui.lp(t = 6))
         display.addView(Ui.text(c, tr("Rouge : un problème. Orange : en pause. Vert : à vous de jouer. Cyan : en cours."),
             15f, Ui.TEXT3).apply { setLineSpacing(0f, 1.15f) }, Ui.lp(t = 8))
+
+        knobGradientBox.addView(Ui.label(c, tr("Couleur pendant la cuisson"), Ui.TEXT2, 12f), Ui.lp(t = 16, b = 8))
+        val knobColorModes = listOf(
+            KnobMode.FIXED to tr("Fixe"),
+            KnobMode.TIME to tr("Temps"),
+            KnobMode.SPEED to tr("Vitesse"),
+            KnobMode.TEMPERATURE to tr("Temp."),
+            KnobMode.POWER to tr("Puissance"),
+        )
+        val knobColorsBox = Ui.vertical(c)
+        fun swatchName(s: KnobSwatch): String = when (s) {
+            KnobSwatch.RED -> tr("Rouge")
+            KnobSwatch.ORANGE -> tr("Orange")
+            KnobSwatch.YELLOW -> tr("Jaune")
+            KnobSwatch.GREEN -> tr("Vert")
+            KnobSwatch.CYAN -> tr("Cyan")
+            KnobSwatch.PINK -> tr("Rose")
+            KnobSwatch.WHITE -> tr("Blanc")
+        }
+        val startRow = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+        val endRow = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+        val previewRow = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+        fun renderKnobColors() {
+            val grad = a.prefs.knobGradient()
+            fun fillSwatches(row: LinearLayout, selected: KnobSwatch, onPick: (KnobSwatch) -> Unit) {
+                row.removeAllViews()
+                for (sw in KnobSwatch.values()) {
+                    val active = sw == selected
+                    val dot = FrameLayout(c).apply {
+                        val border = if (active) Ui.TEXT else Ui.STROKE
+                        val bw = if (active) 2.5f else 1f
+                        background = Ui.pressable(Ui.round(sw.previewArgb, 20f, border, bw), 20f)
+                        isClickable = true
+                        contentDescription = swatchName(sw)
+                        if (active) {
+                            val ink = if (sw == KnobSwatch.YELLOW || sw == KnobSwatch.WHITE || sw == KnobSwatch.CYAN) {
+                                0xFF222222.toInt()
+                            } else {
+                                0xFFFFFFFF.toInt()
+                            }
+                            addView(Icon(c, Icon.Kind.CHECK, ink).apply { strokeWidth = 2.6f }, Ui.flp(Ui.u(20), Ui.u(20), Gravity.CENTER))
+                        }
+                        tap { onPick(sw) }
+                    }
+                    row.addView(dot, LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)).apply { rightMargin = Ui.u(8) })
+                }
+            }
+            fillSwatches(startRow, grad.start) { sw ->
+                a.prefs.knobColorStart = sw.key
+                renderKnobColors()
+                a.refreshKnob()
+            }
+            fillSwatches(endRow, grad.end) { sw ->
+                a.prefs.knobColorEnd = sw.key
+                renderKnobColors()
+                a.refreshKnob()
+            }
+            previewRow.removeAllViews()
+            for (i in 0..KnobGradient.STEPS) {
+                val pill = View(c).apply {
+                    background = Ui.round(grad.previewArgb(i.toFloat() / KnobGradient.STEPS), 5f)
+                }
+                val lp = LinearLayout.LayoutParams(0, Ui.u(14), 1f)
+                if (i < KnobGradient.STEPS) lp.rightMargin = Ui.u(4)
+                previewRow.addView(pill, lp)
+            }
+        }
+        val modeNow = knobColorModes.indexOfFirst { it.first.key == a.prefs.knobMode }.let { if (it < 0) 0 else it }
+        knobGradientBox.addView(Ui.segmented(c, knobColorModes.map { null to it.second }, modeNow, 44) { i ->
+            val picked = knobColorModes[i].first
+            a.prefs.knobMode = picked.key
+            knobColorsBox.visibility = if (picked != KnobMode.FIXED) View.VISIBLE else View.GONE
+            a.refreshKnob()
+        }, Ui.lp(Ui.WRAP, Ui.WRAP))
+        knobColorsBox.addView(Ui.label(c, tr("Couleur de départ (0 %)"), Ui.TEXT2, 12f), Ui.lp(t = 14, b = 6))
+        knobColorsBox.addView(startRow)
+        knobColorsBox.addView(Ui.label(c, tr("Couleur de fin (100 %)"), Ui.TEXT2, 12f), Ui.lp(t = 12, b = 6))
+        knobColorsBox.addView(endRow)
+        knobColorsBox.addView(Ui.label(c, tr("Aperçu"), Ui.TEXT2, 12f), Ui.lp(t = 12, b = 6))
+        knobColorsBox.addView(previewRow, Ui.lp(Ui.MATCH, Ui.WRAP))
+        knobColorsBox.visibility = if (KnobMode.of(a.prefs.knobMode) != KnobMode.FIXED) View.VISIBLE else View.GONE
+        renderKnobColors()
+        knobGradientBox.addView(knobColorsBox)
+        knobGradientBox.visibility = if (a.prefs.knobColours) View.VISIBLE else View.GONE
+        display.addView(knobGradientBox)
         display.addView(Ui.label(c, tr("Molette pendant la veille"), Ui.TEXT2, 12f), Ui.lp(t = 16, b = 8))
         val knobModes = listOf("normal", "veilleuse", "eteint")
         display.addView(Ui.segmented(c, listOf(null to tr("Normale"), null to tr("Veilleuse"), null to tr("Éteinte")),

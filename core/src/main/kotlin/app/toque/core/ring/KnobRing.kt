@@ -25,6 +25,89 @@ data class Rgb(val red: Int, val green: Int, val white: Int) {
     }
 }
 
+/** Cible de couleur de l'anneau (rgb == null : le blanc propre au robot). */
+data class RingTarget(val rgb: Rgb?)
+
+/** Mode d'affichage de l'anneau pendant la cuisson active. */
+enum class KnobMode(val key: String) {
+    FIXED("fixed"),
+    TIME("time"),
+    SPEED("speed"),
+    TEMPERATURE("temp"),
+    POWER("power");
+
+    companion object {
+        fun of(key: String): KnobMode = values().firstOrNull { it.key == key } ?: FIXED
+    }
+}
+
+/** Palette des 7 couleurs réellement affichables sur les LED R/G/B(=blanc) de l'anneau. */
+enum class KnobSwatch(val key: String, val rgb: Rgb, val previewArgb: Int) {
+    RED("red", Rgb(79, 0, 0), 0xFFE53935.toInt()),
+    ORANGE("orange", Rgb(79, 30, 0), 0xFFFF8C00.toInt()),
+    YELLOW("yellow", Rgb(79, 79, 0), 0xFFFDD835.toInt()),
+    GREEN("green", Rgb(0, 79, 0), 0xFF34C759.toInt()),
+    CYAN("cyan", Rgb(0, 79, 79), 0xFF26C6DA.toInt()),
+    PINK("pink", Rgb(79, 0, 79), 0xFFEC407A.toInt()),
+    WHITE("white", Rgb(0, 0, 79), 0xFFE8E4DC.toInt());
+
+    companion object {
+        fun of(key: String, fallback: KnobSwatch): KnobSwatch =
+            values().firstOrNull { it.key == key } ?: fallback
+    }
+}
+
+/** Dégradé quantifié entre deux couleurs seuils (7 paliers discrets pour éviter le scintillement). */
+data class KnobGradient(
+    val mode: KnobMode = KnobMode.FIXED,
+    val start: KnobSwatch = KnobSwatch.ORANGE,
+    val end: KnobSwatch = KnobSwatch.GREEN,
+) {
+    fun ratio(s: Snapshot): Float? = when (mode) {
+        KnobMode.FIXED -> null
+        KnobMode.TIME -> if (s.totalMs > 0L) (s.elapsedMs.toFloat() / s.totalMs.toFloat()).coerceIn(0f, 1f) else null
+        KnobMode.SPEED -> if (s.turboActive) 1f else (s.speedLevel.coerceIn(0, 10) / 10f)
+        KnobMode.TEMPERATURE -> ((s.actualTempC - 30f) / 100f).coerceIn(0f, 1f)
+        KnobMode.POWER -> {
+            val sp = if (s.turboActive) 1f else (s.speedLevel.coerceIn(0, 10) / 10f)
+            val ht = if (s.heaterOn || s.targetTempC > 0) {
+                ((maxOf(s.actualTempC, s.targetTempC) - 30f) / 100f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            maxOf(sp, ht)
+        }
+    }
+
+    fun quantized(ratio: Float): Float =
+        Math.round(ratio.coerceIn(0f, 1f) * STEPS).toFloat() / STEPS
+
+    fun interpolate(ratio: Float): Rgb {
+        val q = quantized(ratio)
+        fun lerp(a: Int, b: Int) = Math.round(a + (b - a) * q).coerceIn(0, Rgb.MAX)
+        return Rgb(
+            lerp(start.rgb.red, end.rgb.red),
+            lerp(start.rgb.green, end.rgb.green),
+            lerp(start.rgb.white, end.rgb.white),
+        )
+    }
+
+    fun previewArgb(ratio: Float): Int {
+        val q = quantized(ratio)
+        fun lerp(a: Int, b: Int) = Math.round(a + (b - a) * q).coerceIn(0, 255)
+        val s = start.previewArgb
+        val e = end.previewArgb
+        val r = lerp((s shr 16) and 0xFF, (e shr 16) and 0xFF)
+        val g = lerp((s shr 8) and 0xFF, (e shr 8) and 0xFF)
+        val b = lerp(s and 0xFF, e and 0xFF)
+        return 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
+    }
+
+    companion object {
+        const val STEPS = 6
+    }
+}
+
 /** Code couleur de l'anneau, du plus prioritaire au moins prioritaire. */
 enum class RingColour(val rgb: Rgb?) {
     /** Un problème : défaut de la machine, ou programme interrompu par la sécurité. */
@@ -56,6 +139,18 @@ enum class RingColour(val rgb: Rgb?) {
                 s.running || s.turboActive -> CYAN
                 else -> WHITE
             }
+        }
+
+        /** Cible RGB complète : garde la priorité des statuts (rouge/orange/vert), applique [gradient] en cours de cuisson. */
+        fun targetOf(
+            s: Snapshot,
+            cookWaiting: Boolean = false,
+            gradient: KnobGradient = KnobGradient(),
+        ): RingTarget {
+            val base = of(s, cookWaiting)
+            if (base != CYAN || gradient.mode == KnobMode.FIXED) return RingTarget(base.rgb)
+            val ratio = gradient.ratio(s) ?: return RingTarget(base.rgb)
+            return RingTarget(gradient.interpolate(ratio))
         }
     }
 }
@@ -90,7 +185,7 @@ class KnobRing(private val leds: RingLeds, private val log: (String) -> Unit = {
     /** Ce qui est sur l'anneau, si Camybrith Cooking l'a écrit (null : inconnu). */
     private var shown: Rgb? = null
     /** Couleur demandée par le code couleur ; null : code couleur coupé (anneau laissé tel quel). */
-    private var wanted: RingColour? = null
+    private var wanted: RingTarget? = null
     private var asleep = false
     /** Code couleur coupé : ce qu'avait l'anneau avant la veille, remis au réveil. */
     private var beforeSleep: Rgb? = null
@@ -101,16 +196,19 @@ class KnobRing(private val leds: RingLeds, private val log: (String) -> Unit = {
      * Couleur du code couleur ([colour]), ou null quand le code couleur est coupé : l'anneau reprend
      * alors son blanc et n'est plus touché qu'en veille. En veille, retenue pour le réveil.
      */
-    fun show(colour: RingColour?) {
+    fun show(colour: RingColour?) = showTarget(colour?.let { RingTarget(it.rgb) })
+
+    /** Version cible directe ([target]), utilisée pour les dégradés quantifiés pendant la cuisson. */
+    fun showTarget(target: RingTarget?) {
         if (broken) return
         val was = wanted
-        wanted = colour
+        wanted = target
         if (asleep) return
-        if (colour == null) {
+        if (target == null) {
             if (was != null) restoreWhite()
             return
         }
-        apply(rgbOf(colour) ?: return)
+        apply(target.rgb ?: baseWhite() ?: return)
     }
 
     /** Veille de l'écran : veilleuse blanche d'intensité [level] (0 : éteinte). */
@@ -128,9 +226,9 @@ class KnobRing(private val leds: RingLeds, private val log: (String) -> Unit = {
     fun wake() {
         if (broken || !asleep) return
         asleep = false
-        val colour = wanted
-        if (colour != null) {
-            apply(rgbOf(colour) ?: return)
+        val target = wanted
+        if (target != null) {
+            apply(target.rgb ?: baseWhite() ?: return)
         } else {
             val back = beforeSleep ?: baseWhite() ?: return
             write(back, null)
@@ -158,8 +256,6 @@ class KnobRing(private val leds: RingLeds, private val log: (String) -> Unit = {
         val w = baseWhite() ?: return
         write(c, if (c == w) null else w)
     }
-
-    private fun rgbOf(c: RingColour): Rgb? = c.rgb ?: baseWhite()
 
     private fun baseWhite(): Rgb? {
         white?.let { return it }

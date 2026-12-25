@@ -957,5 +957,19 @@
   "Rechercher sur Spotify…": "Search Spotify…",
   "Recherche sur Spotify…": "Searching Spotify…",
   "Aucun résultat.": "No results.",
-  "%d résultats": "%d results"
+  "%d résultats": "%d results",
+  "Fixe": "Fixed",
+  "Temp.": "Temp.",
+  "Puissance": "Power",
+  "Couleur pendant la cuisson": "Colour while cooking",
+  "Couleur de départ (0 %)": "Start colour (0%)",
+  "Couleur de fin (100 %)": "End colour (100%)",
+  "Aperçu": "Preview",
+  "Rouge": "Red",
+  "Orange": "Orange",
+  "Jaune": "Yellow",
+  "Vert": "Green",
+  "Cyan": "Cyan",
+  "Rose": "Pink",
+  "Blanc": "White"
 }

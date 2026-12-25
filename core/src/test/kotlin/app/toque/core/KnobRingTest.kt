@@ -4,10 +4,14 @@ import app.toque.core.machine.JobState
 import app.toque.core.machine.LinkState
 import app.toque.core.machine.PauseReason
 import app.toque.core.machine.Snapshot
+import app.toque.core.ring.KnobGradient
+import app.toque.core.ring.KnobMode
 import app.toque.core.ring.KnobRing
+import app.toque.core.ring.KnobSwatch
 import app.toque.core.ring.Rgb
 import app.toque.core.ring.RingColour
 import app.toque.core.ring.RingLeds
+import app.toque.core.ring.RingTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -243,5 +247,63 @@ class KnobRingTest {
         ring.release()
         assertEquals(1, logs.size)
         assertFalse(ring.available)
+    }
+
+    @Test fun swatchesStayWithinHardwareScale() {
+        for (sw in KnobSwatch.values()) {
+            assertTrue("$sw", sw.rgb.valid)
+        }
+        val def = KnobGradient()
+        assertEquals(KnobMode.FIXED, def.mode)
+        assertEquals(KnobSwatch.ORANGE, def.start)
+        assertEquals(KnobSwatch.GREEN, def.end)
+    }
+
+    @Test fun gradientQuantizesToSevenDiscreteStopsAndStaysValid() {
+        val grad = KnobGradient(KnobMode.TIME, KnobSwatch.ORANGE, KnobSwatch.GREEN)
+        assertEquals(KnobSwatch.ORANGE.rgb, grad.interpolate(0f))
+        assertEquals(Rgb(40, 55, 0), grad.interpolate(0.5f))
+        assertEquals(KnobSwatch.GREEN.rgb, grad.interpolate(1f))
+
+        val leds = FakeLeds()
+        val ring = KnobRing(leds)
+        for (p in 0..100) {
+            ring.showTarget(RingTarget(grad.interpolate(p / 100f)))
+        }
+        assertEquals(7, leds.writes.size)
+        assertEquals(KnobSwatch.ORANGE.rgb, leds.writes.first())
+        assertEquals(KnobSwatch.GREEN.rgb, leds.writes.last())
+    }
+
+    @Test fun targetOfComputesTimeSpeedTempAndPowerAndPreservesStatusPriority() {
+        val timeGrad = KnobGradient(KnobMode.TIME, KnobSwatch.ORANGE, KnobSwatch.GREEN)
+        assertEquals(RingTarget(RingColour.RED.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(faultCode = "X", elapsedMs = 50, totalMs = 100), gradient = timeGrad))
+        assertEquals(RingTarget(RingColour.ORANGE.rgb), RingColour.targetOf(job(JobState.PAUSED, PauseReason.USER).copy(elapsedMs = 50, totalMs = 100), gradient = timeGrad))
+        assertEquals(RingTarget(RingColour.GREEN.rgb), RingColour.targetOf(job(JobState.FINISHED).copy(elapsedMs = 10, totalMs = 100), gradient = timeGrad))
+        assertEquals(RingTarget(RingColour.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(elapsedMs = 10, totalMs = 100), cookWaiting = true, gradient = timeGrad))
+
+        // TIME
+        assertEquals(RingTarget(KnobSwatch.ORANGE.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(elapsedMs = 0, totalMs = 60_000), gradient = timeGrad))
+        assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(elapsedMs = 60_000, totalMs = 60_000), gradient = timeGrad))
+        assertEquals(RingTarget(RingColour.CYAN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(elapsedMs = 0, totalMs = 0), gradient = timeGrad))
+
+        // SPEED
+        val speedGrad = KnobGradient(KnobMode.SPEED, KnobSwatch.ORANGE, KnobSwatch.GREEN)
+        assertEquals(RingTarget(KnobSwatch.ORANGE.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 0), gradient = speedGrad))
+        assertEquals(RingTarget(Rgb(40, 55, 0)), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 5), gradient = speedGrad))
+        assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 10), gradient = speedGrad))
+        assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(ready.copy(turboActive = true), gradient = speedGrad))
+
+        // TEMPERATURE
+        val tempGrad = KnobGradient(KnobMode.TEMPERATURE, KnobSwatch.ORANGE, KnobSwatch.GREEN)
+        assertEquals(RingTarget(KnobSwatch.ORANGE.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(actualTempC = 30), gradient = tempGrad))
+        assertEquals(RingTarget(Rgb(40, 55, 0)), RingColour.targetOf(job(JobState.RUNNING).copy(actualTempC = 80), gradient = tempGrad))
+        assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(actualTempC = 130), gradient = tempGrad))
+
+        // POWER = max(speed, heat)
+        val powerGrad = KnobGradient(KnobMode.POWER, KnobSwatch.ORANGE, KnobSwatch.GREEN)
+        assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 1, heaterOn = true, targetTempC = 130, actualTempC = 40), gradient = powerGrad))
+        assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 10, heaterOn = false, targetTempC = 0, actualTempC = 25), gradient = powerGrad))
+        assertEquals(RingTarget(KnobSwatch.ORANGE.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 0, heaterOn = false, targetTempC = 0, actualTempC = 25), gradient = powerGrad))
     }
 }

@@ -140,7 +140,7 @@ class MainActivity : Activity() {
      */
     fun refreshKnob(s: Snapshot = snapshot) {
         if (!prefs.knobColours) { KnobLight.show(null); return }
-        KnobLight.show(RingColour.of(s, current?.cookWaiting == true))
+        KnobLight.show(RingColour.targetOf(s, current?.cookWaiting == true, prefs.knobGradient()))
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

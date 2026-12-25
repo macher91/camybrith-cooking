@@ -957,5 +957,19 @@
   "Rechercher sur Spotify…": "Szukaj w Spotify…",
   "Recherche sur Spotify…": "Szukanie w Spotify…",
   "Aucun résultat.": "Brak wyników.",
-  "%d résultats": "%d wyników"
+  "%d résultats": "%d wyników",
+  "Fixe": "Stały",
+  "Temp.": "Temp.",
+  "Puissance": "Moc",
+  "Couleur pendant la cuisson": "Kolor podczas pracy",
+  "Couleur de départ (0 %)": "Kolor początkowy (0%)",
+  "Couleur de fin (100 %)": "Kolor końcowy (100%)",
+  "Aperçu": "Podgląd",
+  "Rouge": "Czerwony",
+  "Orange": "Pomarańczowy",
+  "Jaune": "Żółty",
+  "Vert": "Zielony",
+  "Cyan": "Miętowy",
+  "Rose": "Różowy",
+  "Blanc": "Biały"
 }

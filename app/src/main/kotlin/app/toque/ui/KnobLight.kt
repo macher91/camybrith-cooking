@@ -3,8 +3,8 @@ package app.toque.ui
 import app.toque.core.machine.RootShell
 import app.toque.core.ring.KnobRing
 import app.toque.core.ring.Rgb
-import app.toque.core.ring.RingColour
 import app.toque.core.ring.RingLeds
+import app.toque.core.ring.RingTarget
 import java.util.concurrent.Executors
 
 /**
@@ -37,11 +37,11 @@ object KnobLight {
     private var requested: Any? = UNSET
     private object UNSET
 
-    /** Code couleur : [colour], ou null s'il est coupé. Appelée à chaque instantané ; n'agit qu'au changement. */
-    fun show(colour: RingColour?) {
-        if (requested === colour) return
-        requested = colour
-        worker.execute { ring.show(colour) }
+    /** Code couleur : [target], ou null s'il est coupé. Appelée à chaque instantané ; n'agit qu'au changement. */
+    fun show(target: RingTarget?) {
+        if (requested == target) return
+        requested = target
+        worker.execute { ring.showTarget(target) }
     }
 
     /** [level] : intensité du blanc pendant la veille ([NIGHT_LEVEL] en veilleuse, 0 pour éteindre). */

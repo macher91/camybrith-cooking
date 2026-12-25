@@ -7,6 +7,9 @@ import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
 import app.toque.core.i18n.trKey
 import app.toque.core.machine.RobotModel
+import app.toque.core.ring.KnobGradient
+import app.toque.core.ring.KnobMode
+import app.toque.core.ring.KnobSwatch
 
 /**
  * Réglages persistants, lisibles par les deux processus (interface et machine).
@@ -182,6 +185,27 @@ class Prefs(context: Context) {
         set(v) {
             p.edit().putString("knobStandby", v).commit()
         }
+
+    /** Mode de couleur de la molette pendant la cuisson : « fixed », « time », « speed », « temp » ou « power ». */
+    var knobMode: String
+        get() = p.getString("knobMode", KnobMode.FIXED.key) ?: KnobMode.FIXED.key
+        set(v) { p.edit().putString("knobMode", v).commit() }
+
+    /** Couleur seuil de départ (0 %) du dégradé de la molette. */
+    var knobColorStart: String
+        get() = p.getString("knobColorStart", KnobSwatch.ORANGE.key) ?: KnobSwatch.ORANGE.key
+        set(v) { p.edit().putString("knobColorStart", v).commit() }
+
+    /** Couleur seuil de fin (100 %) du dégradé de la molette. */
+    var knobColorEnd: String
+        get() = p.getString("knobColorEnd", KnobSwatch.GREEN.key) ?: KnobSwatch.GREEN.key
+        set(v) { p.edit().putString("knobColorEnd", v).commit() }
+
+    fun knobGradient(): KnobGradient = KnobGradient(
+        mode = KnobMode.of(knobMode),
+        start = KnobSwatch.of(knobColorStart, KnobSwatch.ORANGE),
+        end = KnobSwatch.of(knobColorEnd, KnobSwatch.GREEN),
+    )
 
     /** Petit son à chaque appui sur un bouton (si les sons sont activés). */
     var keySound: Boolean
