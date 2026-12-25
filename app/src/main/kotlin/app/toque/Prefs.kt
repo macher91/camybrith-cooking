@@ -408,6 +408,44 @@ class Prefs(context: Context) {
             .commit()
     }
 
+    // ------------------------------------------------------------------ Spotify Connect (OAuth2 PKCE tokens only, never password)
+    var spotifyClientId: String
+        get() = p.getString("spotifyClientId", "") ?: ""
+        set(v) { p.edit().putString("spotifyClientId", v.trim()).commit() }
+
+    var spotifyAccessToken: String
+        get() = p.getString("spotifyAccessToken", "") ?: ""
+        set(v) { p.edit().putString("spotifyAccessToken", v).commit() }
+
+    var spotifyRefreshToken: String
+        get() = p.getString("spotifyRefreshToken", "") ?: ""
+        set(v) { p.edit().putString("spotifyRefreshToken", v).commit() }
+
+    var spotifyExpiresAtMs: Long
+        get() = p.getLong("spotifyExpiresAtMs", 0L)
+        set(v) { p.edit().putLong("spotifyExpiresAtMs", v).commit() }
+
+    var spotifyUser: String
+        get() = p.getString("spotifyUser", "") ?: ""
+        set(v) { p.edit().putString("spotifyUser", v).commit() }
+
+    var spotifyDeviceId: String
+        get() = p.getString("spotifyDeviceId", "") ?: ""
+        set(v) { p.edit().putString("spotifyDeviceId", v).commit() }
+
+    val spotifyLoggedIn: Boolean
+        get() = spotifyClientId.isNotBlank() && (spotifyRefreshToken.isNotBlank() || spotifyAccessToken.isNotBlank())
+
+    fun clearSpotifyAuth() {
+        p.edit()
+            .remove("spotifyAccessToken")
+            .remove("spotifyRefreshToken")
+            .remove("spotifyExpiresAtMs")
+            .remove("spotifyUser")
+            .remove("spotifyDeviceId")
+            .commit()
+    }
+
     companion object {
         const val MAX_FAVORITE_PROGRAMS = 3
         const val MAX_RECENT_PROGRAMS = 12

@@ -7,8 +7,11 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
@@ -21,6 +24,7 @@ import app.toque.core.machine.RobotModel
 import app.toque.core.machine.TemperatureTable
 import app.toque.core.machine.RootShell
 import app.toque.core.machine.Snapshot
+import app.toque.core.spotify.SpotifyClient
 import app.toque.core.time.ZoneLookup
 import app.toque.core.update.Release
 import app.toque.core.recipes.CookidooRegion
@@ -29,6 +33,8 @@ import app.toque.recipes.FileImport
 import app.toque.recipes.LidlSync
 import app.toque.recipes.OnlineSync
 import app.toque.recipes.WebEditor
+import app.toque.spotify.SpotifyCallbackServer
+import app.toque.spotify.SpotifyController
 import app.toque.ui.Icon
 import app.toque.ui.Qr
 import app.toque.ui.MainActivity
@@ -72,6 +78,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     private var release: Release? = null
     private var updMessage = ""
     private var updPercent = 0
+    private var spotifyCallbackServer: SpotifyCallbackServer? = null
 
     override fun build(): View {
         val root = Ui.horizontal(c, Gravity.TOP)
@@ -358,6 +365,160 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             }
         }
         renderCookidoo()
+
+        // ---- Spotify Connect
+        val spotify = section(tr("Spotify"), Icon.Kind.MUSIC)
+        val spCtrl = SpotifyController(a.prefs, a.app.log)
+        spotify.addView(Ui.text(
+            c,
+            tr("Contrôlez Spotify Connect depuis le robot (nécessite Spotify Premium et votre propre Client ID sur developer.spotify.com/dashboard)."),
+            15f,
+            Ui.TEXT2,
+        ).apply { setLineSpacing(0f, 1.15f) })
+        val spStatus = Ui.text(c, "", 15.5f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }
+        val spBody = Ui.vertical(c)
+        spotify.addView(spStatus, Ui.lp(t = 10))
+        spotify.addView(spBody, Ui.lp(t = 10))
+        fun renderSpotify() {
+            spBody.removeAllViews()
+            if (!a.prefs.spotifyLoggedIn) {
+                spStatus.text = tr("Non connecté à Spotify")
+                val cidField = field(a.prefs.spotifyClientId, tr("Client ID Spotify"))
+                spBody.addView(cidField, Ui.lp(Ui.MATCH, Ui.u(56), b = 8))
+                spBody.addView(
+                    Ui.text(c, tr("URI de redirection : %s", SpotifyClient.REDIRECT_URI), 13.5f, Ui.TEXT2).apply {
+                        typeface = android.graphics.Typeface.MONOSPACE
+                    },
+                    Ui.lp(b = 12),
+                )
+                fun finishSpotifyAuth(callbackInput: String, auth: SpotifyClient.AuthRequest, statusTarget: TextView) {
+                    statusTarget.text = tr("Connexion à Spotify…")
+                    Thread {
+                        try {
+                            val profile = spCtrl.completeAuth(callbackInput, auth)
+                            view.post {
+                                spotifyCallbackServer?.stop()
+                                spotifyCallbackServer = null
+                                a.closeOverlay()
+                                a.refreshRail()
+                                renderSpotify()
+                                a.toast(tr("Connecté à Spotify : %s", profile.displayName), Ui.OK)
+                            }
+                        } catch (e: Exception) {
+                            view.post {
+                                val msg = e.message ?: tr("Erreur Spotify")
+                                statusTarget.text = msg
+                                a.toast(msg, Ui.WARN)
+                            }
+                        }
+                    }.start()
+                }
+                val btnRow = Ui.horizontal(c)
+                btnRow.addView(Ui.button(c, tr("Connexion à l'écran"), Ui.Style.PRIMARY, Icon.Kind.MUSIC, height = 54) {
+                    val cid = cidField.text.toString().trim()
+                    if (cid.isEmpty()) {
+                        a.toast(tr("Saisissez votre Client ID Spotify"), Ui.WARN)
+                        return@button
+                    }
+                    val auth = spCtrl.beginAuth(cid)
+                    val card = Ui.vertical(c)
+                    card.background = Ui.round(Ui.SURFACE, 24f)
+                    card.setPadding(Ui.u(20), Ui.u(16), Ui.u(20), Ui.u(16))
+                    val head = Ui.horizontal(c)
+                    head.addView(Ui.title(c, tr("Connexion Spotify"), 22f), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+                    head.addView(Ui.button(c, tr("Fermer"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 42, textSize = 14.5f) {
+                        a.closeOverlay()
+                    })
+                    card.addView(head, Ui.lp(b = 8))
+                    val wvStatus = Ui.text(c, "", 14f, Ui.TEXT2)
+                    card.addView(wvStatus, Ui.lp(b = 6))
+                    var handled = false
+                    val wv = WebView(c).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+                            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                if (!url.isNullOrBlank() && url.startsWith(SpotifyClient.REDIRECT_URI)) {
+                                    if (!handled) {
+                                        handled = true
+                                        finishSpotifyAuth(url, auth, wvStatus)
+                                    }
+                                    return true
+                                }
+                                return false
+                            }
+                        }
+                        loadUrl(auth.url)
+                    }
+                    card.addView(wv, Ui.lp(Ui.MATCH, Ui.u(400)))
+                    a.showOverlay(card, width = 820)
+                }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
+                btnRow.addView(Ui.button(c, tr("Connexion par QR (téléphone)"), Ui.Style.SECONDARY, Icon.Kind.LINK, height = 54) {
+                    val cid = cidField.text.toString().trim()
+                    if (cid.isEmpty()) {
+                        a.toast(tr("Saisissez votre Client ID Spotify"), Ui.WARN)
+                        return@button
+                    }
+                    val auth = spCtrl.beginAuth(cid)
+                    spotifyCallbackServer?.stop()
+                    val ip = SpotifyController.localIpAddress() ?: "192.168.x.x"
+                    val card = Ui.vertical(c)
+                    card.background = Ui.round(Ui.SURFACE, 24f)
+                    card.setPadding(Ui.u(22), Ui.u(18), Ui.u(22), Ui.u(18))
+                    val head = Ui.horizontal(c)
+                    head.addView(Ui.title(c, tr("Connexion par QR (téléphone)"), 22f), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+                    head.addView(Ui.button(c, tr("Fermer"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 42, textSize = 14.5f) {
+                        spotifyCallbackServer?.stop()
+                        spotifyCallbackServer = null
+                        a.closeOverlay()
+                    })
+                    card.addView(head, Ui.lp(b = 12))
+                    val qrRow = Ui.horizontal(c, Gravity.TOP)
+                    val qrImg = ImageView(c).apply {
+                        setImageBitmap(Qr.bitmap(auth.url, Ui.u(220)))
+                        setBackgroundColor(android.graphics.Color.WHITE)
+                        setPadding(Ui.u(8), Ui.u(8), Ui.u(8), Ui.u(8))
+                    }
+                    qrRow.addView(qrImg, LinearLayout.LayoutParams(Ui.u(220), Ui.u(220)).apply { rightMargin = Ui.u(18) })
+                    val right = Ui.vertical(c)
+                    right.addView(Ui.text(
+                        c,
+                        tr("Scannez le QR sur votre téléphone, connectez-vous à Spotify, puis remplacez 127.0.0.1 par %s dans la barre d'adresse (ou collez l'URL / le code ci-dessous).", ip),
+                        14.5f,
+                        Ui.TEXT2,
+                    ).apply { setLineSpacing(0f, 1.2f) }, Ui.lp(b = 10))
+                    val qrStatus = Ui.text(c, "", 14f, Ui.TEXT2)
+                    val codeField = field("", tr("Coller l'URL de rappel ou le code…"))
+                    right.addView(codeField, Ui.lp(Ui.MATCH, Ui.u(50), b = 8))
+                    right.addView(Ui.button(c, tr("Valider"), Ui.Style.PRIMARY, Icon.Kind.CHECK, height = 48) {
+                        finishSpotifyAuth(codeField.text.toString(), auth, qrStatus)
+                    }, Ui.lp(Ui.WRAP, Ui.WRAP, b = 8))
+                    right.addView(qrStatus)
+                    qrRow.addView(right, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+                    card.addView(qrRow)
+                    val server = SpotifyCallbackServer { cbUrl ->
+                        view.post { finishSpotifyAuth(cbUrl, auth, qrStatus) }
+                    }
+                    if (server.start()) spotifyCallbackServer = server
+                    a.showOverlay(card, width = 760, dismissOnScrim = false)
+                })
+                spBody.addView(btnRow)
+            } else {
+                spStatus.text = tr("Connecté : %s", a.prefs.spotifyUser.ifBlank { a.prefs.spotifyClientId })
+                val actions = Ui.horizontal(c)
+                actions.addView(Ui.button(c, tr("Ouvrir Spotify"), Ui.Style.PRIMARY, Icon.Kind.MUSIC, height = 54) {
+                    a.open(Section.SPOTIFY)
+                }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
+                actions.addView(Ui.button(c, tr("Déconnexion"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 54) {
+                    a.prefs.clearSpotifyAuth()
+                    a.refreshRail()
+                    renderSpotify()
+                })
+                spBody.addView(actions)
+            }
+        }
+        renderSpotify()
 
         // ---- Éditeur de recettes web
         val editor = section(tr("Éditeur de recettes"), Icon.Kind.BOOK)
@@ -864,6 +1025,11 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         updMessage = message
         renderUpdate()
         a.toast(message, Ui.WARN)
+    }
+
+    override fun onHide() {
+        spotifyCallbackServer?.stop()
+        spotifyCallbackServer = null
     }
 
     override fun onShow() {

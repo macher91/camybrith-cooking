@@ -32,6 +32,7 @@ enum class Section(val icon: Icon.Kind, private val fr: String, private val menu
     RECIPES(Icon.Kind.BOOK, trKey("Recettes")),
     THERMOMIX(Icon.Kind.HAT, trKey("Thermomix")),
     COOKIDOO(Icon.Kind.CLOUD, trKey("Cookidoo")),
+    SPOTIFY(Icon.Kind.MUSIC, trKey("Spotify")),
     MANUAL(Icon.Kind.POT, trKey("Cuisson"), trKey("Cuisson (menu)")),
     PROGRAMS(Icon.Kind.GRID, trKey("Programmes")),
     SCALE(Icon.Kind.SCALE, trKey("Balance")),
@@ -97,6 +98,16 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
 
     fun refreshVisibility() {
         items[Section.COOKIDOO]?.visibility = if (a.prefs.cookidooLoggedIn) View.VISIBLE else View.GONE
+        items[Section.SPOTIFY]?.visibility = if (a.prefs.spotifyLoggedIn) View.VISIBLE else View.GONE
+        val visibleCount = items.values.count { it.visibility == View.VISIBLE }
+        val h = Ui.u(if (visibleCount >= 9) 49 else 54)
+        for (v in items.values) {
+            val lp = v.layoutParams as? LayoutParams ?: continue
+            if (lp.height != h) {
+                lp.height = h
+                v.layoutParams = lp
+            }
+        }
     }
 
     private fun item(s: Section): LinearLayout {

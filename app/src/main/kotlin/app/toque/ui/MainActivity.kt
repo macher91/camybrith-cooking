@@ -46,6 +46,7 @@ import app.toque.ui.screens.RecipeScreen
 import app.toque.ui.screens.RecipesScreen
 import app.toque.ui.screens.ScaleScreen
 import app.toque.ui.screens.SettingsScreen
+import app.toque.ui.screens.SpotifyScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -432,7 +433,11 @@ class MainActivity : Activity() {
 
     /** Ouvre une partie de l'appli depuis la barre de navigation (la pile repart de son écran de base). */
     fun open(section: Section) {
-        val target = if (section == Section.COOKIDOO && !prefs.cookidooLoggedIn) Section.SETTINGS else section
+        val target = when {
+            section == Section.COOKIDOO && !prefs.cookidooLoggedIn -> Section.SETTINGS
+            section == Section.SPOTIFY && !prefs.spotifyLoggedIn -> Section.SETTINGS
+            else -> section
+        }
         val top = stack.lastOrNull()
         if (top != null && stack.size == 1 && top.section == target) return
         if (top != null && !top.canLeave()) return
@@ -446,6 +451,7 @@ class MainActivity : Activity() {
                 Section.RECIPES -> RecipesScreen(this)
                 Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
                 Section.COOKIDOO -> CookidooScreen(this)
+                Section.SPOTIFY -> SpotifyScreen(this)
                 Section.MANUAL -> ManualScreen(this)
                 Section.PROGRAMS -> ProgramsScreen(this)
                 Section.SCALE -> ScaleScreen(this)
