@@ -70,13 +70,15 @@ class SpotifyClientTest {
         assertTrue(pb.shuffle)
         assertEquals("Kuchnia", pb.device!!.name)
         assertEquals(65, pb.device!!.volumePercent)
+        assertTrue(pb.device!!.supportsVolume)
         assertEquals("Artist A, Artist B", pb.track!!.artists)
         assertEquals("https://img/a.jpg", pb.track!!.imageUrl)
 
-        val devicesJson = """{"devices":[{"id":"d1","name":"Phone","type":"Smartphone","is_active":false,"volume_percent":40}]}"""
+        val devicesJson = """{"devices":[{"id":"d1","name":"Phone","type":"Smartphone","is_active":false,"volume_percent":40,"supports_volume":false}]}"""
         val devs = SpotifyClient.parseDevices(Json.parse(devicesJson) as Map<String, Any?>)
         assertEquals(1, devs.size)
         assertEquals("d1", devs[0].id)
+        assertFalse(devs[0].supportsVolume)
 
         val searchJson = """{
           "tracks": {"items": [{"id":"t2","name":"Pasta Beat","duration_ms":120000,"artists":[{"name":"Chef"}],"album":{"name":"Kitchen","images":[]}}]},
@@ -96,5 +98,33 @@ class SpotifyClientTest {
         val recent = SpotifyClient.parseRecentlyPlayed(Json.parse(recentJson) as Map<String, Any?>)
         assertEquals(listOf("t1", "t3"), recent.map { it.id })
         assertNotNull(recent[0].uri)
+    }
+
+    @Test
+    fun mapsHttpErrorsWithSpecificReasonsAndFallbackDetail() {
+        val volErr = SpotifyClient.mapHttpError(
+            403,
+            """{"error":{"status":403,"message":"Player command failed: Cannot control device volume","reason":"VOLUME_CONTROL_DISALLOW"}}""",
+        )
+        assertTrue(volErr.volumeDisallowed)
+        assertFalse(volErr.premiumRequired)
+
+        val premErr = SpotifyClient.mapHttpError(
+            403,
+            """{"error":{"status":403,"message":"Premium required","reason":"PREMIUM_REQUIRED"}}""",
+        )
+        assertTrue(premErr.premiumRequired)
+
+        val devErr = SpotifyClient.mapHttpError(
+            404,
+            """{"error":{"status":404,"message":"No active device","reason":"NO_ACTIVE_DEVICE"}}""",
+        )
+        assertTrue(devErr.noDevice)
+
+        val genericErr = SpotifyClient.mapHttpError(
+            403,
+            """{"error":{"status":403,"message":"Custom reason"}}""",
+        )
+        assertTrue(genericErr.message!!.contains("Custom reason"))
     }
 }

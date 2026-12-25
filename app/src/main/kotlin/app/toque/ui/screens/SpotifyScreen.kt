@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.toque.core.i18n.tr
 import app.toque.core.spotify.SpotifyDevice
+import app.toque.core.spotify.SpotifyException
 import app.toque.core.spotify.SpotifyPlayback
 import app.toque.core.spotify.SpotifyPlaylist
 import app.toque.core.spotify.SpotifyTrack
@@ -33,6 +34,7 @@ import app.toque.ui.Ui
 import app.toque.ui.tap
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.ceil
 
 /**
  * Contrôleur Spotify Connect : lecteur « En cours », choix de l'appareil,
@@ -50,6 +52,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private var playback: SpotifyPlayback? = null
     private var localVolume = 50
     private var pendingVolume: Int? = null
+    private var volumeSupported = true
     private val sendVolumeRunnable = Runnable {
         val target = pendingVolume ?: return@Runnable
         pendingVolume = null
@@ -57,7 +60,14 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
             try {
                 ctrl.setVolume(target)
             } catch (e: Exception) {
-                view.post { a.toast(e.message ?: tr("Erreur Spotify"), Ui.WARN) }
+                view.post {
+                    if (e is SpotifyException && e.volumeDisallowed) {
+                        updateVolumeEnabled(false)
+                        a.toast(e.message ?: tr("Volume non réglable sur cet appareil"), Ui.WARN)
+                    } else {
+                        a.toast(e.message ?: tr("Erreur Spotify"), Ui.WARN)
+                    }
+                }
             }
         }.start()
     }
@@ -80,6 +90,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private lateinit var deviceBtn: LinearLayout
     private lateinit var shuffleBtn: LinearLayout
     private lateinit var playBtn: LinearLayout
+    private lateinit var volDownBtn: LinearLayout
+    private lateinit var volUpBtn: LinearLayout
     private lateinit var volText: TextView
     private var boundArtUrl = ""
 
@@ -214,23 +226,29 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         playBtn = Ui.button(c, tr("Lecture"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 48, textSize = 15.5f) {
             togglePlayPause()
+        }.apply {
+            val p = Ui.buttonText(this)?.paint
+            val maxLabel = if (p != null) maxOf(p.measureText(tr("Lecture")), p.measureText(tr("Pause"))) else 0f
+            minimumWidth = maxOf(Ui.u(132), ceil(maxLabel).toInt() + Ui.u(72))
         }
         controls.addView(playBtn, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         controls.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.CHEVRON, height = 46, textSize = 18f) {
             runAction { ctrl.next() }
         }, Ui.lp(Ui.WRAP, Ui.WRAP))
         controls.addView(Ui.spacer(c, weight = 1f))
-        controls.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.MINUS, height = 42, textSize = 16f) {
+        volDownBtn = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.MINUS, height = 42, textSize = 16f) {
             adjustVolume(-10)
-        })
+        }
+        controls.addView(volDownBtn)
         volText = Ui.text(c, "50 %", 15f, Ui.TEXT, Ui.MEDIUM).apply {
             gravity = Gravity.CENTER
             minWidth = Ui.u(58)
         }
         controls.addView(volText, Ui.lp(Ui.WRAP, Ui.WRAP, l = 4, r = 4))
-        controls.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.PLUS, height = 42, textSize = 16f) {
+        volUpBtn = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.PLUS, height = 42, textSize = 16f) {
             adjustVolume(10)
-        })
+        }
+        controls.addView(volUpBtn)
         card.addView(controls)
         return card
     }
@@ -342,6 +360,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
             Ui.buttonIcon(playBtn)?.set(Icon.Kind.PLAY)
             Ui.buttonText(playBtn)?.text = tr("Lecture")
             Ui.buttonText(deviceBtn)?.text = pb?.device?.name ?: tr("Appareil")
+            pb?.device?.let { updateVolumeEnabled(it.supportsVolume) }
             if (boundArtUrl.isNotEmpty()) {
                 boundArtUrl = ""
                 artImg.setImageBitmap(null)
@@ -358,7 +377,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         Ui.buttonIcon(shuffleBtn)?.color = if (pb.shuffle) Ui.ACCENT else Ui.TEXT2
         pb.device?.let { dev ->
             Ui.buttonText(deviceBtn)?.text = dev.name
-            if (pendingVolume == null) {
+            updateVolumeEnabled(dev.supportsVolume)
+            if (dev.supportsVolume && pendingVolume == null) {
                 localVolume = dev.volumePercent
                 volText.text = "$localVolume %"
             }
@@ -379,7 +399,21 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         }
     }
 
+    private fun updateVolumeEnabled(supported: Boolean) {
+        volumeSupported = supported
+        volDownBtn.isEnabled = supported
+        volUpBtn.isEnabled = supported
+        volDownBtn.alpha = if (supported) 1f else 0.35f
+        volUpBtn.alpha = if (supported) 1f else 0.35f
+        volText.alpha = if (supported) 1f else 0.45f
+        if (!supported) volText.text = "—"
+    }
+
     private fun adjustVolume(delta: Int) {
+        if (!volumeSupported) {
+            a.toast(tr("Volume non réglable sur cet appareil"), Ui.WARN)
+            return
+        }
         localVolume = (localVolume + delta).coerceIn(0, 100)
         volText.text = "$localVolume %"
         pendingVolume = localVolume
@@ -444,7 +478,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                     row.addView(Icon(c, Icon.Kind.LINK, if (d.isActive) Ui.ACCENT else Ui.TEXT2), LinearLayout.LayoutParams(Ui.u(20), Ui.u(20)).apply { rightMargin = Ui.u(12) })
                     val col = Ui.vertical(c)
                     col.addView(Ui.text(c, d.name, 16.5f, if (d.isActive) Ui.ACCENT else Ui.TEXT, Ui.MEDIUM))
-                    col.addView(Ui.text(c, "${d.type} · ${d.volumePercent} %", 13f, Ui.TEXT2))
+                    col.addView(Ui.text(c, if (d.supportsVolume) "${d.type} · ${d.volumePercent} %" else d.type, 13f, Ui.TEXT2))
                     row.addView(col, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
                     if (d.isActive) row.addView(Icon(c, Icon.Kind.CHECK, Ui.ACCENT), LinearLayout.LayoutParams(Ui.u(20), Ui.u(20)))
                     row.isClickable = true

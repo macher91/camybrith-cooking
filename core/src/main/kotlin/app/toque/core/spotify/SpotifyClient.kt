@@ -34,6 +34,7 @@ data class SpotifyDevice(
     val type: String,
     val isActive: Boolean,
     val volumePercent: Int,
+    val supportsVolume: Boolean = true,
 )
 
 data class SpotifyTrack(
@@ -74,6 +75,7 @@ class SpotifyException(
     val authError: Boolean = false,
     val noDevice: Boolean = false,
     val premiumRequired: Boolean = false,
+    val volumeDisallowed: Boolean = false,
 ) : IOException(message)
 
 /**
@@ -324,17 +326,6 @@ class SpotifyClient(
         }
     }
 
-    private fun mapHttpError(code: Int, errBody: String): SpotifyException {
-        if (code == 401) return SpotifyException(tr("Session Spotify expirée"), authError = true)
-        if (code == 403 && (errBody.contains("PREMIUM_REQUIRED", true) || errBody.contains("Restricted", true))) {
-            return SpotifyException(tr("Spotify Premium requis pour contrôler la lecture"), premiumRequired = true)
-        }
-        if (code == 404 && errBody.contains("NO_ACTIVE_DEVICE", true)) {
-            return SpotifyException(tr("Aucun appareil Spotify actif"), noDevice = true)
-        }
-        return SpotifyException(tr("réponse %d du serveur", code))
-    }
-
     private fun readStream(stream: java.io.InputStream, maxBytes: Int): ByteArray = stream.use { input ->
         val out = ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
@@ -442,13 +433,38 @@ class SpotifyClient(
             return SpotifyProfile(id, name, product.equals("premium", ignoreCase = true))
         }
 
+        fun mapHttpError(code: Int, errBody: String): SpotifyException {
+            if (code == 401) return SpotifyException(tr("Session Spotify expirée"), authError = true)
+            if (code == 403 && errBody.contains("VOLUME_CONTROL_DISALLOW", true)) {
+                return SpotifyException(tr("Volume non réglable sur cet appareil"), volumeDisallowed = true)
+            }
+            if (code == 403 && (errBody.contains("PREMIUM_REQUIRED", true) || errBody.contains("Restricted", true))) {
+                return SpotifyException(tr("Spotify Premium requis pour contrôler la lecture"), premiumRequired = true)
+            }
+            if (code == 404 && errBody.contains("NO_ACTIVE_DEVICE", true)) {
+                return SpotifyException(tr("Aucun appareil Spotify actif"), noDevice = true)
+            }
+            val detail = try {
+                ((Json.parse(errBody) as? Map<*, *>)?.get("error") as? Map<*, *>)?.obj()?.str("message")
+                    ?.takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+            return if (detail != null) {
+                SpotifyException("${tr("réponse %d du serveur", code)} ($detail)")
+            } else {
+                SpotifyException(tr("réponse %d du serveur", code))
+            }
+        }
+
         fun parseDevice(m: Map<String, Any?>): SpotifyDevice? {
             val id = m.str("id")?.takeIf { it.isNotBlank() } ?: return null
             val name = m.str("name")?.takeIf { it.isNotBlank() } ?: id
             val type = m.str("type").orEmpty()
             val active = m.bool("is_active") ?: false
             val vol = (m.int("volume_percent") ?: 50).coerceIn(0, 100)
-            return SpotifyDevice(id, name, type, active, vol)
+            val supportsVol = m.bool("supports_volume") ?: true
+            return SpotifyDevice(id, name, type, active, vol, supportsVol)
         }
 
         fun parseDevices(m: Map<String, Any?>): List<SpotifyDevice> =
