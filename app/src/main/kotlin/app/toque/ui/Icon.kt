@@ -12,7 +12,7 @@ class Icon(context: Context, var kind: Kind, color: Int) : View(context) {
     enum class Kind {
         BACK, SEARCH, PLAY, PAUSE, STOP, THERMO, SPEED, CLOCK, REVERSE, SCALE, BOOK, STAR, STAR_FILLED,
         SETTINGS, PLUS, MINUS, CHECK, CLOSE, KNEAD, STEAM, FLAME, BOLT, SYNC, LID, WARNING, HOME, WHISK,
-        CHEVRON, LINK, INFO, POT, TIMER, GRID, SLIDERS, HAT, FORWARD, BLADE, PLATE, DROP, CHEVRON_DOWN, FRIDGE, CUP, CLOUD, MUSIC,
+        CHEVRON, LINK, INFO, POT, TIMER, GRID, SLIDERS, HAT, FORWARD, BLADE, PLATE, DROP, CHEVRON_DOWN, FRIDGE, CUP, CLOUD, SPOTIFY,
     }
 
     /** Épaisseur du trait, en unités de la grille 24 × 24. */
@@ -203,12 +203,14 @@ class Icon(context: Context, var kind: Kind, color: Int) : View(context) {
                 p.close()
                 canvas.drawPath(p, stroke)
             }
-            Kind.MUSIC -> {
-                canvas.drawCircle(7f, 18f, 2.5f, stroke)
-                canvas.drawCircle(17f, 16f, 2.5f, stroke)
-                p.moveTo(9.5f, 18f); p.lineTo(9.5f, 6.5f); p.lineTo(19.5f, 4.5f); p.lineTo(19.5f, 16f)
-                canvas.drawPath(p, stroke)
-                canvas.drawLine(9.5f, 10.5f, 19.5f, 8.5f, stroke)
+            Kind.SPOTIFY -> {
+                canvas.drawCircle(12f, 12f, 9.5f, stroke)
+                stroke.strokeWidth = strokeWidth * 0.92f
+                p.moveTo(6.4f, 9.0f); p.quadTo(12.2f, 6.8f, 17.7f, 10.1f); canvas.drawPath(p, stroke)
+                stroke.strokeWidth = strokeWidth * 0.84f
+                p.reset(); p.moveTo(7.4f, 12.3f); p.quadTo(12.2f, 10.4f, 16.8f, 13.3f); canvas.drawPath(p, stroke)
+                stroke.strokeWidth = strokeWidth * 0.76f
+                p.reset(); p.moveTo(8.5f, 15.5f); p.quadTo(12.1f, 13.9f, 15.7f, 16.3f); canvas.drawPath(p, stroke)
             }
             Kind.POT -> {
                 rect.set(4f, 9f, 20f, 20f); canvas.drawRoundRect(rect, 3f, 3f, stroke)

@@ -367,7 +367,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         renderCookidoo()
 
         // ---- Spotify Connect
-        val spotify = section(tr("Spotify"), Icon.Kind.MUSIC)
+        val spotify = section(tr("Spotify"), Icon.Kind.SPOTIFY)
         val spCtrl = SpotifyController(a.prefs, a.app.log)
         spotify.addView(Ui.text(
             c,
@@ -414,7 +414,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                     }.start()
                 }
                 val btnRow = Ui.horizontal(c)
-                btnRow.addView(Ui.button(c, tr("Connexion à l'écran"), Ui.Style.PRIMARY, Icon.Kind.MUSIC, height = 54) {
+                btnRow.addView(Ui.button(c, tr("Connexion à l'écran"), Ui.Style.PRIMARY, Icon.Kind.SPOTIFY, height = 54) {
                     val cid = cidField.text.toString().trim()
                     if (cid.isEmpty()) {
                         a.toast(tr("Saisissez votre Client ID Spotify"), Ui.WARN)
@@ -507,7 +507,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             } else {
                 spStatus.text = tr("Connecté : %s", a.prefs.spotifyUser.ifBlank { a.prefs.spotifyClientId })
                 val actions = Ui.horizontal(c)
-                actions.addView(Ui.button(c, tr("Ouvrir Spotify"), Ui.Style.PRIMARY, Icon.Kind.MUSIC, height = 54) {
+                actions.addView(Ui.button(c, tr("Ouvrir Spotify"), Ui.Style.PRIMARY, Icon.Kind.SPOTIFY, height = 54) {
                     a.open(Section.SPOTIFY)
                 }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
                 actions.addView(Ui.button(c, tr("Déconnexion"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 54) {
