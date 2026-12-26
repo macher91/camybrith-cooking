@@ -975,5 +975,6 @@
   "Région": "Region",
   "Préparer la connexion": "Rozpocznij logowanie",
   "Ouvrir la connexion Spotify": "Otwórz logowanie Spotify",
-  "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Otwórz poniższy link w nowej karcie, zaloguj się do Spotify, a następnie wklej tu adres przekierowania (lub zamień 127.0.0.1 na %s)."
+  "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Otwórz poniższy link w nowej karcie, zaloguj się do Spotify, a następnie wklej tu adres przekierowania (lub zamień 127.0.0.1 na %s).",
+  "Intégrations": "Integracje"
 }

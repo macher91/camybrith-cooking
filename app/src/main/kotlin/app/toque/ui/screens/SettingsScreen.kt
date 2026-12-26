@@ -87,7 +87,13 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         val root = Ui.horizontal(c, Gravity.TOP)
         root.setPadding(Ui.u(24), Ui.u(2), Ui.u(22), Ui.u(16))
         menu = Ui.vertical(c)
-        root.addView(menu, LinearLayout.LayoutParams(Ui.u(220), Ui.WRAP).apply { rightMargin = Ui.u(18) })
+        menu.setPadding(Ui.u(2), Ui.u(2), Ui.u(2), Ui.u(8))
+        val menuScroll = Ui.scroll(c, menu).apply {
+            clipToPadding = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(Ui.u(20))
+        }
+        root.addView(menuScroll, LinearLayout.LayoutParams(Ui.u(220), Ui.MATCH).apply { rightMargin = Ui.u(18) })
         pageBox = FrameLayout(c)
         pageBox.background = Ui.round(Ui.SURFACE, 24f)
         Ui.lift(pageBox)
@@ -373,8 +379,16 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             }.start()
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 10))
 
+        // ---- Intégrations (Cookidoo & Spotify)
+        val integrations = section(tr("Intégrations"), Icon.Kind.LINK)
+        fun subhead(title: String, icon: Icon.Kind): LinearLayout = Ui.horizontal(c).apply {
+            addView(Ui.badge(c, icon, Ui.ACCENT, Ui.ACCENT_SOFT, 34), LinearLayout.LayoutParams(Ui.u(34), Ui.u(34)).apply { rightMargin = Ui.u(10) })
+            addView(Ui.title(c, title, 20f))
+        }
+
         // ---- Cookidoo
-        val cookidoo = section("Cookidoo", Icon.Kind.COOKIDOO)
+        val cookidoo = Ui.vertical(c)
+        cookidoo.addView(subhead("Cookidoo", Icon.Kind.COOKIDOO), Ui.lp(b = 10))
         val cSync = CookidooSync(a.prefs, a.app.recipes, a.app.log)
         cookidoo.addView(Ui.text(c, tr("Connectez votre compte Cookidoo pour rechercher, importer et synchroniser vos collections, vos recettes créées et Ma semaine (conversion automatique pour le Monsieur Cuisine Smart)."),
             15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) })
@@ -455,9 +469,13 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             }
         }
         renderCookidoo()
+        integrations.addView(cookidoo)
+
+        integrations.addView(Ui.divider(c), Ui.lp(Ui.MATCH, maxOf(1, Ui.u(1)), t = 22, b = 22))
 
         // ---- Spotify Connect
-        val spotify = section(tr("Spotify"), Icon.Kind.SPOTIFY)
+        val spotify = Ui.vertical(c)
+        spotify.addView(subhead(tr("Spotify"), Icon.Kind.SPOTIFY), Ui.lp(b = 10))
         val spCtrl = SpotifyController(a.prefs, a.app.log)
         spotify.addView(Ui.text(
             c,
@@ -609,6 +627,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             }
         }
         renderSpotify()
+        integrations.addView(spotify)
 
         // ---- Éditeur de recettes web
         val editor = section(tr("Éditeur de recettes"), Icon.Kind.BOOK)
