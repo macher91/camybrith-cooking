@@ -982,5 +982,8 @@
   "Affichage du lecteur": "Player layout",
   "Position du lecteur": "Player side",
   "À gauche": "Left",
-  "À droite": "Right"
+  "À droite": "Right",
+  "Indicateur de pesée sur la molette": "Weighing indicator on the knob",
+  "Lors d'une pesée avec cible : blanc en cours, orange presque bon, vert valeur atteinte, rouge trop.": "When weighing to a target: white while pouring, orange almost there, green target reached, red too much.",
+  "Touchez une couleur pour la voir en direct sur la molette.": "Tap a colour to preview it live on the knob."
 }

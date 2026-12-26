@@ -125,6 +125,7 @@ class WeighSession(private val a: MainActivity, target: WeighTarget) {
                 else -> Unit
             }
             onState(st)
+            a.refreshKnob()
         }
     }
 

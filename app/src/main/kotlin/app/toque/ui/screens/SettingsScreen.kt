@@ -27,6 +27,7 @@ import app.toque.core.machine.Snapshot
 import app.toque.core.ring.KnobGradient
 import app.toque.core.ring.KnobMode
 import app.toque.core.ring.KnobSwatch
+import app.toque.core.ring.RingTarget
 import app.toque.core.spotify.SpotifyClient
 import app.toque.core.time.ZoneLookup
 import app.toque.core.update.Release
@@ -135,10 +136,18 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         display.addView(toggle(tr("Couleurs sur la molette"), a.prefs.knobColours) {
             a.prefs.knobColours = it
             knobGradientBox.visibility = if (it) View.VISIBLE else View.GONE
+            if (!it) a.clearKnobPreview()
             a.refreshKnob()
         }, Ui.lp(t = 6))
         display.addView(Ui.text(c, tr("Rouge : un problème. Orange : en pause. Vert : à vous de jouer. Cyan : en cours."),
             15f, Ui.TEXT3).apply { setLineSpacing(0f, 1.15f) }, Ui.lp(t = 8))
+
+        knobGradientBox.addView(toggle(tr("Indicateur de pesée sur la molette"), a.prefs.knobWeigh) {
+            a.prefs.knobWeigh = it
+            a.refreshKnob()
+        }, Ui.lp(t = 14))
+        knobGradientBox.addView(Ui.text(c, tr("Lors d'une pesée avec cible : blanc en cours, orange presque bon, vert valeur atteinte, rouge trop."),
+            15f, Ui.TEXT3).apply { setLineSpacing(0f, 1.15f) }, Ui.lp(t = 6))
 
         knobGradientBox.addView(Ui.label(c, tr("Couleur pendant la cuisson"), Ui.TEXT2, 12f), Ui.lp(t = 16, b = 8))
         val knobColorModes = listOf(
@@ -189,19 +198,22 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             fillSwatches(startRow, grad.start) { sw ->
                 a.prefs.knobColorStart = sw.key
                 renderKnobColors()
-                a.refreshKnob()
+                a.previewKnob(RingTarget(sw.rgb))
             }
             fillSwatches(endRow, grad.end) { sw ->
                 a.prefs.knobColorEnd = sw.key
                 renderKnobColors()
-                a.refreshKnob()
+                a.previewKnob(RingTarget(sw.rgb))
             }
             previewRow.removeAllViews()
             for (i in 0..KnobGradient.STEPS) {
+                val ratio = i.toFloat() / KnobGradient.STEPS
                 val pill = View(c).apply {
-                    background = Ui.round(grad.previewArgb(i.toFloat() / KnobGradient.STEPS), 5f)
+                    background = Ui.pressable(Ui.round(grad.previewArgb(ratio), 5f), 5f)
+                    isClickable = true
+                    tap { a.previewKnob(RingTarget(grad.interpolate(ratio))) }
                 }
-                val lp = LinearLayout.LayoutParams(0, Ui.u(14), 1f)
+                val lp = LinearLayout.LayoutParams(0, Ui.u(24), 1f)
                 if (i < KnobGradient.STEPS) lp.rightMargin = Ui.u(4)
                 previewRow.addView(pill, lp)
             }
@@ -219,6 +231,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         knobColorsBox.addView(endRow)
         knobColorsBox.addView(Ui.label(c, tr("Aperçu"), Ui.TEXT2, 12f), Ui.lp(t = 12, b = 6))
         knobColorsBox.addView(previewRow, Ui.lp(Ui.MATCH, Ui.WRAP))
+        knobColorsBox.addView(Ui.text(c, tr("Touchez une couleur pour la voir en direct sur la molette."), 14f, Ui.TEXT3), Ui.lp(t = 6))
         knobColorsBox.visibility = if (KnobMode.of(a.prefs.knobMode) != KnobMode.FIXED) View.VISIBLE else View.GONE
         renderKnobColors()
         knobGradientBox.addView(knobColorsBox)
@@ -1159,6 +1172,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     }
 
     override fun onHide() {
+        a.clearKnobPreview()
         spotifyCallbackServer?.stop()
         spotifyCallbackServer = null
     }

@@ -21,6 +21,7 @@ import app.toque.core.machine.MachineEvent
 import app.toque.core.machine.RobotModel
 import app.toque.core.machine.Snapshot
 import app.toque.core.machine.TemperatureTable
+import app.toque.core.recipes.WeighState
 
 /**
  * Grandes parties de l'appli, une par entrée de la barre de navigation.
@@ -52,6 +53,8 @@ abstract class Screen(val a: MainActivity) {
     open val showTopBar: Boolean = true
     /** Une recette guidée affichée attend un geste de la personne : l'anneau de la molette passe au vert. */
     open val cookWaiting: Boolean get() = false
+    /** État d'une pesée avec cible affichée (utilisé pour l'anneau de la molette si l'option est active). */
+    open val weighState: WeighState? get() = null
     val view: View by lazy { build() }
     val c: Context get() = a
 

@@ -982,5 +982,8 @@
   "Affichage du lecteur": "Układ odtwarzacza",
   "Position du lecteur": "Strona odtwarzacza",
   "À gauche": "Po lewej",
-  "À droite": "Po prawej"
+  "À droite": "Po prawej",
+  "Indicateur de pesée sur la molette": "Wskaźnik ważenia na pokrętle",
+  "Lors d'une pesée avec cible : blanc en cours, orange presque bon, vert valeur atteinte, rouge trop.": "Podczas ważenia do celu: biały w trakcie, pomarańczowy prawie gotowe, zielony dobra wartość, czerwony za dużo.",
+  "Touchez une couleur pour la voir en direct sur la molette.": "Dotknij koloru, aby zobaczyć podgląd na żywo na pokrętle."
 }

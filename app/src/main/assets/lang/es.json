@@ -962,5 +962,8 @@
   "Affichage du lecteur": "Diseño del reproductor",
   "Position du lecteur": "Posición del reproductor",
   "À gauche": "Izquierda",
-  "À droite": "Derecha"
+  "À droite": "Derecha",
+  "Indicateur de pesée sur la molette": "Indicador de pesaje en el mando",
+  "Lors d'une pesée avec cible : blanc en cours, orange presque bon, vert valeur atteinte, rouge trop.": "Al pesar con objetivo: blanco en curso, naranja casi listo, verde valor alcanzado, rojo demasiado.",
+  "Touchez une couleur pour la voir en direct sur la molette.": "Toca un color para verlo en directo en el mando."
 }
