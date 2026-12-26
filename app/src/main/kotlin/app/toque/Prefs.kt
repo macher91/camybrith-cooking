@@ -457,6 +457,11 @@ class Prefs(context: Context) {
         get() = p.getString("spotifyDeviceId", "") ?: ""
         set(v) { p.edit().putString("spotifyDeviceId", v).commit() }
 
+    /** Disposition du lecteur Spotify : « classic » (empilé) ou « horizontal » (type Android Auto). */
+    var spotifyLayout: String
+        get() = p.getString("spotifyLayout", "classic") ?: "classic"
+        set(v) { p.edit().putString("spotifyLayout", v).commit() }
+
     val spotifyLoggedIn: Boolean
         get() = spotifyClientId.isNotBlank() && (spotifyRefreshToken.isNotBlank() || spotifyAccessToken.isNotBlank())
 

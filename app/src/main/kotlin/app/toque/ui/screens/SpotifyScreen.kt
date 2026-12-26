@@ -80,6 +80,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     }
 
     // Now-playing UI
+    private lateinit var rootBox: FrameLayout
     private lateinit var artImg: ImageView
     private lateinit var artPlaceholder: FrameLayout
     private lateinit var artInitials: TextView
@@ -87,6 +88,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private lateinit var trackSub: TextView
     private lateinit var progressLine: ProgressLine
     private lateinit var timeText: TextView
+    private var timeDuration: TextView? = null
     private lateinit var deviceBtn: LinearLayout
     private lateinit var shuffleBtn: LinearLayout
     private lateinit var playBtn: LinearLayout
@@ -95,7 +97,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private lateinit var volText: TextView
     private var boundArtUrl = ""
 
-    // Bottom tabs
+    // Bottom / side tabs
     private lateinit var tabHost: FrameLayout
     private lateinit var playlistsView: LinearLayout
     private lateinit var recentView: LinearLayout
@@ -104,6 +106,10 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private lateinit var searchStatus: TextView
     private lateinit var playlistsStatus: TextView
     private lateinit var recentStatus: TextView
+    private var playlistsStatusText = tr("Chargement des playlists…")
+    private var recentStatusText = tr("Chargement des titres récents…")
+    private var searchStatusText = ""
+    private var searchQuery = ""
     private var playlists: List<SpotifyPlaylist> = emptyList()
     private var recentTracks: List<SpotifyTrack> = emptyList()
     private var searchEntries: List<MediaEntry> = emptyList()
@@ -113,11 +119,60 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private val recentAdapter = MediaAdapter { recentTracks.map { MediaEntry.Track(it) } }
     private val searchAdapter = MediaAdapter { searchEntries }
 
+    private val isHorizontal: Boolean
+        get() = a.prefs.spotifyLayout == LAYOUT_HORIZONTAL
+
     override fun build(): View {
+        rootBox = FrameLayout(c)
+        rebuildLayout()
+        return rootBox
+    }
+
+    private fun toggleLayout() {
+        searchQuery = searchInput.text.toString()
+        a.prefs.spotifyLayout = if (isHorizontal) LAYOUT_CLASSIC else LAYOUT_HORIZONTAL
+        rebuildLayout()
+    }
+
+    private fun rebuildLayout() {
+        rootBox.removeAllViews()
+        boundArtUrl = ""
+        timeDuration = null
+        val content = if (isHorizontal) buildHorizontalLayout() else buildClassicLayout()
+        rootBox.addView(content, Ui.flp())
+        searchInput.setText(searchQuery)
+        playlistsStatus.text = playlistsStatusText
+        recentStatus.text = recentStatusText
+        searchStatus.text = searchStatusText
+        switchTab(activeTab)
+        renderPlayback(playback)
+        updateVolumeEnabled(volumeSupported)
+    }
+
+    private fun buildClassicLayout(): View {
         val root = Ui.vertical(c)
         root.setPadding(Ui.u(24), Ui.u(2), Ui.u(22), Ui.u(8))
         root.addView(buildNowPlayingCard(), Ui.lp(Ui.MATCH, Ui.WRAP, b = 10))
+        root.addView(buildTabBar(height = 44), Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        root.addView(buildTabHost(columns = 4, compactSearch = false), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+        return root
+    }
 
+    private fun buildHorizontalLayout(): View {
+        val root = Ui.horizontal(c, Gravity.TOP)
+        root.setPadding(Ui.u(24), Ui.u(2), Ui.u(22), Ui.u(10))
+        root.addView(
+            buildAndroidAutoCard(),
+            LinearLayout.LayoutParams(0, Ui.MATCH, 0.43f).apply { rightMargin = Ui.u(16) },
+        )
+        val right = Ui.vertical(c)
+        right.addView(buildTabBar(height = 42), Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        right.addView(buildTabHost(columns = 2, compactSearch = true), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+        root.addView(right, LinearLayout.LayoutParams(0, Ui.MATCH, 0.57f))
+        return root
+    }
+
+    private fun buildTabBar(height: Int): LinearLayout {
         val tabBar = Ui.horizontal(c)
         tabBar.addView(
             Ui.segmented(
@@ -128,12 +183,12 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                     Icon.Kind.SEARCH to tr("Rechercher"),
                 ),
                 selected = activeTab,
-                height = 44,
+                height = height,
             ) { pick -> switchTab(pick) },
             Ui.lp(Ui.WRAP, Ui.WRAP),
         )
         tabBar.addView(Ui.spacer(c, weight = 1f))
-        tabBar.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.SYNC, height = 44, textSize = 16f) {
+        tabBar.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.SYNC, height = height, textSize = 16f) {
             fetchPlayback()
             when (activeTab) {
                 TAB_PLAYLISTS -> loadPlaylists()
@@ -141,19 +196,128 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 TAB_SEARCH -> runSearch()
             }
         })
-        root.addView(tabBar, Ui.lp(Ui.MATCH, Ui.WRAP, b = 8))
+        return tabBar
+    }
 
+    private fun buildTabHost(columns: Int, compactSearch: Boolean): FrameLayout {
         tabHost = FrameLayout(c)
-        playlistsView = buildPlaylistsTab()
-        recentView = buildRecentTab()
-        searchView = buildSearchTab()
+        playlistsView = buildPlaylistsTab(columns)
+        recentView = buildRecentTab(columns)
+        searchView = buildSearchTab(columns, compactSearch)
         tabHost.addView(playlistsView, Ui.flp())
         tabHost.addView(recentView, Ui.flp())
         tabHost.addView(searchView, Ui.flp())
-        root.addView(tabHost, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+        return tabHost
+    }
 
-        switchTab(activeTab)
-        return root
+    private fun buildAndroidAutoCard(): View {
+        val card = Ui.card(c, radius = 22f)
+        card.setPadding(Ui.u(16), Ui.u(14), Ui.u(16), Ui.u(14))
+
+        val topRow = Ui.horizontal(c)
+        deviceBtn = Ui.button(c, tr("Appareil"), Ui.Style.SECONDARY, Icon.Kind.LINK, height = 40, textSize = 13.5f) {
+            showDevicePicker()
+        }.apply {
+            Ui.buttonText(this)?.let { Ui.ellipsize(it, 1) }
+        }
+        topRow.addView(deviceBtn, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(8) })
+        topRow.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.LAYOUT_STACK, height = 40, textSize = 16f) {
+            toggleLayout()
+        }.apply { contentDescription = tr("Vue classique") })
+        card.addView(topRow)
+
+        val artBox = FrameLayout(c).apply {
+            background = Ui.round(Ui.SURFACE2, 20f)
+            clipToOutline = true
+            Ui.lift(this, 2f)
+        }
+        artPlaceholder = FrameLayout(c).apply { background = Ui.gradient(Ui.placeholderColors("spotify"), 0f) }
+        artInitials = Ui.title(c, "♪", 46f, Ui.placeholderInk)
+        artPlaceholder.addView(artInitials, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+        artImg = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        artBox.addView(artPlaceholder, Ui.flp())
+        artBox.addView(artImg, Ui.flp())
+        val artHost = object : FrameLayout(c) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val wSize = MeasureSpec.getSize(widthMeasureSpec)
+                val wMode = MeasureSpec.getMode(widthMeasureSpec)
+                val hSize = MeasureSpec.getSize(heightMeasureSpec)
+                val hMode = MeasureSpec.getMode(heightMeasureSpec)
+                val availW = if (wMode == MeasureSpec.UNSPECIFIED) Ui.u(192) else wSize
+                val availH = if (hMode == MeasureSpec.UNSPECIFIED) Ui.u(192) else hSize
+                val side = minOf(availW, availH, Ui.u(192)).coerceAtLeast(Ui.u(84))
+                val spec = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY)
+                artBox.measure(spec, spec)
+                setMeasuredDimension(
+                    if (wMode == MeasureSpec.EXACTLY) wSize else side,
+                    if (hMode == MeasureSpec.EXACTLY) hSize else side,
+                )
+            }
+        }
+        artHost.addView(artBox, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+        card.addView(
+            artHost,
+            LinearLayout.LayoutParams(Ui.MATCH, 0, 1f).apply {
+                topMargin = Ui.u(10)
+                bottomMargin = Ui.u(10)
+            },
+        )
+
+        trackTitle = Ui.ellipsize(Ui.text(c, tr("Aucune lecture en cours"), 19.5f, Ui.TEXT, Ui.MEDIUM).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }, 1)
+        trackSub = Ui.ellipsize(Ui.text(c, tr("Choisissez un appareil ou une playlist"), 14f, Ui.TEXT2).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }, 1)
+        card.addView(trackTitle, Ui.lp(Ui.MATCH, Ui.WRAP))
+        card.addView(trackSub, Ui.lp(Ui.MATCH, Ui.WRAP, t = 3, b = 10))
+
+        progressLine = ProgressLine(c).apply { progress = 0f; color = Ui.ACCENT; track = Ui.SURFACE3 }
+        card.addView(progressLine, Ui.lp(Ui.MATCH, Ui.u(5), b = 4))
+        val timeRow = Ui.horizontal(c)
+        timeText = Ui.text(c, "0:00", 12f, Ui.TEXT3)
+        val dur = Ui.text(c, "0:00", 12f, Ui.TEXT3)
+        timeDuration = dur
+        timeRow.addView(timeText)
+        timeRow.addView(Ui.spacer(c, weight = 1f))
+        timeRow.addView(dur)
+        card.addView(timeRow, Ui.lp(Ui.MATCH, Ui.WRAP, b = 10))
+
+        val controls = Ui.horizontal(c, Gravity.CENTER)
+        shuffleBtn = Ui.button(c, "", Ui.Style.GHOST, Icon.Kind.REVERSE, height = 44, textSize = 16f) {
+            val nextShuffle = !(playback?.shuffle ?: false)
+            runAction { ctrl.setShuffle(nextShuffle) }
+        }
+        controls.addView(shuffleBtn, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
+        controls.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.BACK, height = 48, textSize = 18f) {
+            runAction { ctrl.previous() }
+        }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 12))
+        playBtn = Ui.button(c, "", Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 58, textSize = 22f) {
+            togglePlayPause()
+        }
+        controls.addView(playBtn, Ui.lp(Ui.WRAP, Ui.WRAP, r = 12))
+        controls.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.CHEVRON, height = 48, textSize = 18f) {
+            runAction { ctrl.next() }
+        }, Ui.lp(Ui.WRAP, Ui.WRAP))
+        card.addView(controls, Ui.lp(Ui.MATCH, Ui.WRAP))
+
+        val volRow = Ui.horizontal(c, Gravity.CENTER)
+        volDownBtn = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.MINUS, height = 38, textSize = 15f) {
+            adjustVolume(-10)
+        }
+        volText = Ui.text(c, "50 %", 14.5f, Ui.TEXT, Ui.MEDIUM).apply {
+            gravity = Gravity.CENTER
+            minWidth = Ui.u(56)
+        }
+        volUpBtn = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.PLUS, height = 38, textSize = 15f) {
+            adjustVolume(10)
+        }
+        volRow.addView(volDownBtn)
+        volRow.addView(volText, Ui.lp(Ui.WRAP, Ui.WRAP, l = 6, r = 6))
+        volRow.addView(volUpBtn)
+        card.addView(volRow, Ui.lp(Ui.MATCH, Ui.WRAP, t = 10))
+
+        return card
     }
 
     override fun onShow() {
@@ -211,8 +375,16 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
 
         deviceBtn = Ui.button(c, tr("Appareil"), Ui.Style.SECONDARY, Icon.Kind.LINK, height = 44, textSize = 14.5f) {
             showDevicePicker()
+        }.apply {
+            Ui.buttonText(this)?.let {
+                Ui.ellipsize(it, 1)
+                it.maxWidth = Ui.u(200)
+            }
         }
         top.addView(deviceBtn, Ui.lp(Ui.WRAP, Ui.WRAP))
+        top.addView(Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.LAYOUT_SPLIT, height = 44, textSize = 16f) {
+            toggleLayout()
+        }.apply { contentDescription = tr("Vue horizontale") }, Ui.lp(Ui.WRAP, Ui.WRAP, l = 8))
         card.addView(top, Ui.lp(b = 10))
 
         val controls = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
@@ -262,27 +434,27 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         if (tab == TAB_RECENT && !recentLoaded) loadRecent()
     }
 
-    private fun buildPlaylistsTab(): LinearLayout {
+    private fun buildPlaylistsTab(columns: Int): LinearLayout {
         val v = Ui.vertical(c)
-        playlistsStatus = Ui.text(c, tr("Chargement des playlists…"), 14.5f, Ui.TEXT2)
+        playlistsStatus = Ui.text(c, playlistsStatusText, 14.5f, Ui.TEXT2)
         v.addView(playlistsStatus, Ui.lp(b = 6))
-        v.addView(makeGrid(playlistsAdapter) { pos ->
+        v.addView(makeGrid(playlistsAdapter, columns) { pos ->
             playlists.getOrNull(pos)?.let { playPlaylist(it) }
         }, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
         return v
     }
 
-    private fun buildRecentTab(): LinearLayout {
+    private fun buildRecentTab(columns: Int): LinearLayout {
         val v = Ui.vertical(c)
-        recentStatus = Ui.text(c, tr("Chargement des titres récents…"), 14.5f, Ui.TEXT2)
+        recentStatus = Ui.text(c, recentStatusText, 14.5f, Ui.TEXT2)
         v.addView(recentStatus, Ui.lp(b = 6))
-        v.addView(makeGrid(recentAdapter) { pos ->
+        v.addView(makeGrid(recentAdapter, columns) { pos ->
             recentTracks.getOrNull(pos)?.let { playTrack(it) }
         }, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
         return v
     }
 
-    private fun buildSearchTab(): LinearLayout {
+    private fun buildSearchTab(columns: Int, compact: Boolean): LinearLayout {
         val v = Ui.vertical(c)
         val bar = Ui.horizontal(c)
         val field = Ui.horizontal(c)
@@ -307,16 +479,23 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         clear.background = Ui.pressable(Ui.round(Ui.SURFACE2, 18f), 18f)
         clear.addView(Icon(c, Icon.Kind.CLOSE, Ui.TEXT2).apply { strokeWidth = 2.3f }, Ui.flp(Ui.u(15), Ui.u(15), Gravity.CENTER))
         clear.isClickable = true
-        clear.tap { searchInput.setText(""); searchEntries = emptyList(); searchAdapter.notifyDataSetChanged(); searchStatus.text = "" }
+        clear.tap {
+            searchInput.setText("")
+            searchQuery = ""
+            searchEntries = emptyList()
+            searchAdapter.notifyDataSetChanged()
+            searchStatusText = ""
+            searchStatus.text = ""
+        }
         field.addView(clear, LinearLayout.LayoutParams(Ui.u(36), Ui.u(36)))
         bar.addView(field, LinearLayout.LayoutParams(0, Ui.u(48), 1f).apply { rightMargin = Ui.u(10) })
-        bar.addView(Ui.button(c, tr("Rechercher"), Ui.Style.PRIMARY, Icon.Kind.SEARCH, height = 48, textSize = 15f) {
+        bar.addView(Ui.button(c, if (compact) "" else tr("Rechercher"), Ui.Style.PRIMARY, Icon.Kind.SEARCH, height = 48, textSize = 15f) {
             runSearch()
         })
         v.addView(bar, Ui.lp(b = 6))
-        searchStatus = Ui.text(c, "", 14.5f, Ui.TEXT2)
+        searchStatus = Ui.text(c, searchStatusText, 14.5f, Ui.TEXT2)
         v.addView(searchStatus, Ui.lp(b = 6))
-        v.addView(makeGrid(searchAdapter) { pos ->
+        v.addView(makeGrid(searchAdapter, columns) { pos ->
             when (val e = searchEntries.getOrNull(pos)) {
                 is MediaEntry.Track -> playTrack(e.track)
                 is MediaEntry.Playlist -> playPlaylist(e.playlist)
@@ -326,8 +505,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         return v
     }
 
-    private fun makeGrid(adapter: BaseAdapter, onClick: (Int) -> Unit): GridView = GridView(c).apply {
-        numColumns = 4
+    private fun makeGrid(adapter: BaseAdapter, columns: Int, onClick: (Int) -> Unit): GridView = GridView(c).apply {
+        numColumns = columns
         horizontalSpacing = Ui.u(12)
         verticalSpacing = Ui.u(12)
         stretchMode = GridView.STRETCH_COLUMN_WIDTH
@@ -356,9 +535,16 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
             trackTitle.text = tr("Aucune lecture en cours")
             trackSub.text = tr("Choisissez un appareil ou une playlist")
             progressLine.progress = 0f
-            timeText.text = "0:00 / 0:00"
+            val dur = timeDuration
+            if (dur != null) {
+                timeText.text = "0:00"
+                dur.text = "0:00"
+            } else {
+                timeText.text = "0:00 / 0:00"
+            }
             Ui.buttonIcon(playBtn)?.set(Icon.Kind.PLAY)
             Ui.buttonText(playBtn)?.text = tr("Lecture")
+            Ui.buttonIcon(shuffleBtn)?.color = Ui.TEXT2
             Ui.buttonText(deviceBtn)?.text = pb?.device?.name ?: tr("Appareil")
             pb?.device?.let { updateVolumeEnabled(it.supportsVolume) }
             if (boundArtUrl.isNotEmpty()) {
@@ -371,7 +557,13 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         trackTitle.text = t.name
         trackSub.text = listOf(t.artists, t.album).filter { it.isNotBlank() }.joinToString(" · ")
         progressLine.progress = if (t.durationMs > 0) pb.progressMs.toFloat() / t.durationMs else 0f
-        timeText.text = "${fmtMs(pb.progressMs)} / ${fmtMs(t.durationMs)}"
+        val dur = timeDuration
+        if (dur != null) {
+            timeText.text = fmtMs(pb.progressMs)
+            dur.text = fmtMs(t.durationMs)
+        } else {
+            timeText.text = "${fmtMs(pb.progressMs)} / ${fmtMs(t.durationMs)}"
+        }
         Ui.buttonIcon(playBtn)?.set(if (pb.isPlaying) Icon.Kind.PAUSE else Icon.Kind.PLAY)
         Ui.buttonText(playBtn)?.text = if (pb.isPlaying) tr("Pause") else tr("Lecture")
         Ui.buttonIcon(shuffleBtn)?.color = if (pb.shuffle) Ui.ACCENT else Ui.TEXT2
@@ -493,7 +685,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun loadPlaylists() {
-        playlistsStatus.text = tr("Chargement des playlists…")
+        playlistsStatusText = tr("Chargement des playlists…")
+        playlistsStatus.text = playlistsStatusText
         Thread {
             try {
                 val res = ctrl.getPlaylists(limit = 40)
@@ -501,16 +694,21 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                     playlistsLoaded = true
                     playlists = res
                     playlistsAdapter.notifyDataSetChanged()
-                    playlistsStatus.text = if (res.isEmpty()) tr("Aucune playlist trouvée.") else tr("%d playlists", res.size)
+                    playlistsStatusText = if (res.isEmpty()) tr("Aucune playlist trouvée.") else tr("%d playlists", res.size)
+                    playlistsStatus.text = playlistsStatusText
                 }
             } catch (e: Exception) {
-                view.post { playlistsStatus.text = e.message ?: tr("Erreur Spotify") }
+                view.post {
+                    playlistsStatusText = e.message ?: tr("Erreur Spotify")
+                    playlistsStatus.text = playlistsStatusText
+                }
             }
         }.start()
     }
 
     private fun loadRecent() {
-        recentStatus.text = tr("Chargement des titres récents…")
+        recentStatusText = tr("Chargement des titres récents…")
+        recentStatus.text = recentStatusText
         Thread {
             try {
                 val res = ctrl.getRecentlyPlayed(limit = 24)
@@ -518,19 +716,25 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                     recentLoaded = true
                     recentTracks = res
                     recentAdapter.notifyDataSetChanged()
-                    recentStatus.text = if (res.isEmpty()) tr("Aucun titre récent.") else tr("%d titres", res.size)
+                    recentStatusText = if (res.isEmpty()) tr("Aucun titre récent.") else tr("%d titres", res.size)
+                    recentStatus.text = recentStatusText
                 }
             } catch (e: Exception) {
-                view.post { recentStatus.text = e.message ?: tr("Erreur Spotify") }
+                view.post {
+                    recentStatusText = e.message ?: tr("Erreur Spotify")
+                    recentStatus.text = recentStatusText
+                }
             }
         }.start()
     }
 
     private fun runSearch() {
         val q = searchInput.text.toString().trim()
+        searchQuery = searchInput.text.toString()
         if (q.isEmpty()) return
         a.hideKeyboard()
-        searchStatus.text = tr("Recherche sur Spotify…")
+        searchStatusText = tr("Recherche sur Spotify…")
+        searchStatus.text = searchStatusText
         Thread {
             try {
                 val res = ctrl.search(q, limit = 20)
@@ -540,10 +744,14 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 view.post {
                     searchEntries = merged
                     searchAdapter.notifyDataSetChanged()
-                    searchStatus.text = if (merged.isEmpty()) tr("Aucun résultat.") else tr("%d résultats", merged.size)
+                    searchStatusText = if (merged.isEmpty()) tr("Aucun résultat.") else tr("%d résultats", merged.size)
+                    searchStatus.text = searchStatusText
                 }
             } catch (e: Exception) {
-                view.post { searchStatus.text = e.message ?: tr("Erreur Spotify") }
+                view.post {
+                    searchStatusText = e.message ?: tr("Erreur Spotify")
+                    searchStatus.text = searchStatusText
+                }
             }
         }.start()
     }
@@ -627,6 +835,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         private const val TAB_PLAYLISTS = 0
         private const val TAB_RECENT = 1
         private const val TAB_SEARCH = 2
+        private const val LAYOUT_CLASSIC = "classic"
+        private const val LAYOUT_HORIZONTAL = "horizontal"
         private val thumbs = LruCache<String, Bitmap>(80)
         private val imgExec = Executors.newFixedThreadPool(3)
     }
