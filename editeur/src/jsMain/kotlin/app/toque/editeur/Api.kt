@@ -81,6 +81,23 @@ object Api {
 
     suspend fun uploadImage(id: String, jpeg: Blob) { send("PUT", "/api/recipes/" + encodeURIComponent(id) + "/image", jpeg, "image/jpeg") }
 
+    suspend fun settings(): WebSettings = read(send("GET", "/api/settings"), WebSettings.serializer())
+
+    suspend fun cookidooLogin(email: String, password: String, region: String): CookidooStatus =
+        sendJson("POST", "/api/settings/cookidoo/login", CookidooLoginRequest(email, password, region), CookidooLoginRequest.serializer(), CookidooStatus.serializer())
+
+    suspend fun cookidooLogout(): CookidooStatus =
+        read(send("POST", "/api/settings/cookidoo/logout"), CookidooStatus.serializer())
+
+    suspend fun spotifyAuthStart(clientId: String): SpotifyAuthStartResponse =
+        sendJson("POST", "/api/settings/spotify/auth", SpotifyAuthStartRequest(clientId), SpotifyAuthStartRequest.serializer(), SpotifyAuthStartResponse.serializer())
+
+    suspend fun spotifyAuthComplete(callbackInput: String): SpotifyStatus =
+        sendJson("POST", "/api/settings/spotify/complete", SpotifyAuthCompleteRequest(callbackInput), SpotifyAuthCompleteRequest.serializer(), SpotifyStatus.serializer())
+
+    suspend fun spotifyLogout(): SpotifyStatus =
+        read(send("POST", "/api/settings/spotify/logout"), SpotifyStatus.serializer())
+
     fun imageUrl(id: String, version: Long) = "/api/recipes/" + encodeURIComponent(id) + "/image?v=$version"
 }
 

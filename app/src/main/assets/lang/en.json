@@ -971,5 +971,9 @@
   "Vert": "Green",
   "Cyan": "Cyan",
   "Rose": "Pink",
-  "Blanc": "White"
+  "Blanc": "White",
+  "Région": "Region",
+  "Préparer la connexion": "Start sign-in",
+  "Ouvrir la connexion Spotify": "Open Spotify sign-in",
+  "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Open the link below in a new tab, sign in to Spotify, then paste the callback URL here (or replace 127.0.0.1 with %s)."
 }

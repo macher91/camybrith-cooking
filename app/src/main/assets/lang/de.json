@@ -951,5 +951,9 @@
   "Vert": "Grün",
   "Cyan": "Cyan",
   "Rose": "Rosa",
-  "Blanc": "Weiß"
+  "Blanc": "Weiß",
+  "Région": "Region",
+  "Préparer la connexion": "Anmeldung starten",
+  "Ouvrir la connexion Spotify": "Spotify-Anmeldung öffnen",
+  "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Öffnen Sie den Link unten in einem neuen Tab, melden Sie sich bei Spotify an und fügen Sie die Weiterleitungs-URL hier ein (oder ersetzen Sie 127.0.0.1 durch %s)."
 }

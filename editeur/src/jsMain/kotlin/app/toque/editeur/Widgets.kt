@@ -35,6 +35,9 @@ object Icon {
     const val WARN = """<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>"""
     const val HAND = """<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7 6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.6L8 15"/>"""
     const val LOGOUT = """<path d="M15 4h4v16h-4M10 16l-4-4 4-4M6 12h10"/>"""
+    const val SLIDERS = """<path d="M4 7h9M17 7h3"/><circle cx="15" cy="7" r="2"/><path d="M4 17h3M11 17h9"/><circle cx="9" cy="17" r="2"/>"""
+    const val COOKIDOO = """<path d="M7.4 4.7l2.4-.9.5-.6h3.4l.5.6 2.4.9q-.2 5.3-1.3 9.1h1.8q.9 0 1.2 1l1.1 4q.4 1.7-1.4 1.7H6q-1.8 0-1.4-1.7l1.1-4q.3-1 1.2-1h1.8q-1.1-3.8-1.3-9.1z"/><path d="M7.6 6.5h8.8"/><rect x="11.1" y="6.5" width="1.8" height="5.8" rx="0.7" fill="currentColor" stroke="none"/><path d="M7.6 16h8.8l.6 2.4H7z" fill="currentColor" stroke="none"/>"""
+    const val SPOTIFY = """<circle cx="12" cy="12" r="9.5"/><path d="M6.4 9q5.8-2.2 11.3 1.1"/><path d="M7.4 12.3q4.8-1.9 9.4 1"/><path d="M8.5 15.5q3.6-1.6 7.2.8"/>"""
 
     @Composable
     fun Show(body: String, size: Int = 22) {

@@ -125,7 +125,7 @@ private fun Shell(app: AppState) {
             }
             A(href = "#/", {
                 classes(S.navItem)
-                if (!route.startsWith("/new") && !route.startsWith("/r/") && !route.startsWith("/paste")) classes(S.navActive)
+                if (!route.startsWith("/new") && !route.startsWith("/r/") && !route.startsWith("/paste") && !route.startsWith("/settings")) classes(S.navActive)
             }) {
                 Icon.Show(Icon.BOOK, 26)
                 Text(tr("Recettes"))
@@ -137,6 +137,10 @@ private fun Shell(app: AppState) {
             A(href = "#/paste", { classes(S.navItem); if (route.startsWith("/paste")) classes(S.navActive) }) {
                 Icon.Show(Icon.COPY, 24)
                 Text(tr("Coller"))
+            }
+            A(href = "#/settings", { classes(S.navItem); if (route.startsWith("/settings")) classes(S.navActive) }) {
+                Icon.Show(Icon.SLIDERS, 24)
+                Text(tr("Réglages"))
             }
             Div({ style { property("flex", "1") } })
             Div({
@@ -156,6 +160,7 @@ private fun Shell(app: AppState) {
             when {
                 route.startsWith("/new") -> EditorScreen(app, null)
                 route.startsWith("/paste") -> PasteScreen(app)
+                route.startsWith("/settings") -> SettingsScreen(app)
                 route.startsWith("/r/") -> EditorScreen(app, decodeURIComponent(route.removePrefix("/r/")))
                 else -> ListScreen(app)
             }

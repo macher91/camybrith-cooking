@@ -47,6 +47,7 @@ fun ListScreen(app: AppState) {
         Div({ classes(S.row) }) {
             PillButton(tr("Nouvelle recette"), Icon.PLUS, "primary") { app.go("#/new") }
             PillButton(tr("Coller une recette"), Icon.COPY) { app.go("#/paste") }
+            PillButton(tr("Réglages"), Icon.SLIDERS, "ghost") { app.go("#/settings") }
         }
     }
     Div({ classes(S.search) }) {

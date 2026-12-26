@@ -143,3 +143,47 @@ data class Link(val url: String)
 
 @Serializable
 data class SaveResult(val recipe: EditorRecipe, val preview: Preview)
+
+@Serializable
+data class RegionOption(val code: String, val label: String)
+
+@Serializable
+data class CookidooStatus(
+    val supported: Boolean = false,
+    val loggedIn: Boolean = false,
+    val user: String = "",
+    val email: String = "",
+    val region: String = "fr",
+    val regions: List<RegionOption> = emptyList(),
+)
+
+@Serializable
+data class CookidooLoginRequest(val email: String, val password: String, val region: String)
+
+@Serializable
+data class SpotifyStatus(
+    val supported: Boolean = false,
+    val loggedIn: Boolean = false,
+    val user: String = "",
+    val clientId: String = "",
+    val redirectUri: String = "http://127.0.0.1:8888/callback",
+)
+
+@Serializable
+data class SpotifyAuthStartRequest(val clientId: String)
+
+@Serializable
+data class SpotifyAuthStartResponse(
+    val authUrl: String,
+    val redirectUri: String,
+    val localIp: String = "",
+)
+
+@Serializable
+data class SpotifyAuthCompleteRequest(val callbackInput: String)
+
+@Serializable
+data class WebSettings(
+    val cookidoo: CookidooStatus = CookidooStatus(),
+    val spotify: SpotifyStatus = SpotifyStatus(),
+)

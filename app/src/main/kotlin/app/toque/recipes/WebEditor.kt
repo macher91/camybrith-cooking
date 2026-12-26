@@ -1,17 +1,29 @@
 package app.toque.recipes
 
 import app.toque.ToqueApp
+import app.toque.core.i18n.I18n
+import app.toque.core.i18n.tr
 import app.toque.core.mqtt.RobotStatus
 import app.toque.core.recipes.Cookidoo
+import app.toque.core.recipes.CookidooRegion
 import app.toque.core.recipes.Recipe
 import app.toque.core.recipes.RecipeFilter
 import app.toque.core.recipes.RecipeSource
+import app.toque.core.spotify.SpotifyClient
 import app.toque.editeur.ActiveRecipeDto
 import app.toque.editeur.CatalogEntry
+import app.toque.editeur.CookidooLoginRequest
+import app.toque.editeur.CookidooStatus
 import app.toque.editeur.EditorHost
 import app.toque.editeur.OpenRecipeResult
 import app.toque.editeur.RecipeEditorServer
+import app.toque.editeur.RegionOption
 import app.toque.editeur.RobotStateDto
+import app.toque.editeur.SpotifyAuthStartResponse
+import app.toque.editeur.SpotifyStatus
+import app.toque.editeur.WebSettings
+import app.toque.spotify.SpotifyCallbackServer
+import app.toque.spotify.SpotifyController
 import app.toque.ui.MainActivity
 import app.toque.ui.Ui
 import java.io.File
@@ -26,6 +38,8 @@ import java.util.concurrent.Executors
  */
 object WebEditor {
     private var server: RecipeEditorServer? = null
+    @Volatile private var pendingSpotifyAuth: SpotifyClient.AuthRequest? = null
+    @Volatile private var spotifyCallbackServer: SpotifyCallbackServer? = null
     private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "toque-editeur").apply { isDaemon = true } }
 
     @Volatile var error: String = ""
@@ -34,16 +48,27 @@ object WebEditor {
     val running: Boolean get() = server?.running == true
     val port: Int get() = RecipeEditorServer.DEFAULT_PORT
 
+    private fun stopSpotifyCallback() {
+        spotifyCallbackServer?.stop()
+        spotifyCallbackServer = null
+    }
+
     /** Démarre ou arrête le serveur selon le réglage ; [done] est appelé (hors du fil principal) après. */
     fun apply(app: ToqueApp, done: (() -> Unit)? = null) {
         exec.execute {
             try {
                 val s = server ?: RecipeEditorServer(Host(app)).also { server = it }
-                if (app.prefs.editorEnabled) s.start() else s.stop()
+                if (app.prefs.editorEnabled) s.start() else {
+                    stopSpotifyCallback()
+                    pendingSpotifyAuth = null
+                    s.stop()
+                }
                 error = ""
             } catch (e: Throwable) {
                 error = e.message ?: e.javaClass.simpleName
                 app.log.write("editeur", "démarrage impossible : $error")
+                stopSpotifyCallback()
+                pendingSpotifyAuth = null
                 try { server?.stop() } catch (_: Throwable) {}
                 server = null
             }
@@ -180,6 +205,82 @@ object WebEditor {
                 ?: return OpenRecipeResult(false, "ui_unavailable", "App UI is not active")
             val (ok, msg) = act.openRecipeFromRemote(recipe)
             return OpenRecipeResult(ok, if (ok) "ok" else "busy", msg)
+        }
+
+        private fun cookidooStatus(): CookidooStatus = CookidooStatus(
+            supported = true,
+            loggedIn = app.prefs.cookidooLoggedIn,
+            user = app.prefs.cookidooUser.ifBlank { app.prefs.cookidooEmail },
+            email = app.prefs.cookidooEmail,
+            region = app.prefs.cookidooRegion.ifBlank { CookidooRegion.defaultForLanguage(I18n.code).code },
+            regions = CookidooRegion.values().map { RegionOption(it.code, it.label) },
+        )
+
+        private fun spotifyStatus(): SpotifyStatus = SpotifyStatus(
+            supported = true,
+            loggedIn = app.prefs.spotifyLoggedIn,
+            user = app.prefs.spotifyUser.ifBlank { app.prefs.spotifyClientId },
+            clientId = app.prefs.spotifyClientId,
+            redirectUri = SpotifyClient.REDIRECT_URI,
+        )
+
+        private fun refreshRobotRail() {
+            MainActivity.active?.let { act -> act.runOnUiThread { act.refreshRail() } }
+        }
+
+        override fun webSettings(): WebSettings = WebSettings(
+            cookidoo = cookidooStatus(),
+            spotify = spotifyStatus(),
+        )
+
+        override fun cookidooLogin(req: CookidooLoginRequest): CookidooStatus {
+            CookidooSync(app.prefs, app.recipes, app.log).login(req.email, req.password, req.region)
+            refreshRobotRail()
+            return cookidooStatus()
+        }
+
+        override fun cookidooLogout(): CookidooStatus {
+            app.prefs.clearCookidooAuth()
+            refreshRobotRail()
+            return cookidooStatus()
+        }
+
+        override fun spotifyBeginAuth(clientId: String): SpotifyAuthStartResponse {
+            val auth = SpotifyController(app.prefs, app.log).beginAuth(clientId)
+            pendingSpotifyAuth = auth
+            stopSpotifyCallback()
+            val server = SpotifyCallbackServer { cbUrl ->
+                Thread {
+                    try {
+                        spotifyCompleteAuth(cbUrl)
+                    } catch (_: Exception) {
+                    }
+                }.start()
+            }
+            if (server.start()) spotifyCallbackServer = server
+            return SpotifyAuthStartResponse(
+                authUrl = auth.url,
+                redirectUri = SpotifyClient.REDIRECT_URI,
+                localIp = SpotifyController.localIpAddress() ?: "",
+            )
+        }
+
+        override fun spotifyCompleteAuth(callbackInput: String): SpotifyStatus {
+            val auth = pendingSpotifyAuth
+                ?: throw IllegalStateException(tr("Session Spotify expirée"))
+            SpotifyController(app.prefs, app.log).completeAuth(callbackInput, auth)
+            stopSpotifyCallback()
+            pendingSpotifyAuth = null
+            refreshRobotRail()
+            return spotifyStatus()
+        }
+
+        override fun spotifyLogout(): SpotifyStatus {
+            stopSpotifyCallback()
+            pendingSpotifyAuth = null
+            app.prefs.clearSpotifyAuth()
+            refreshRobotRail()
+            return spotifyStatus()
         }
     }
 }

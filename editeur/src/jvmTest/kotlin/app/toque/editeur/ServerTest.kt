@@ -34,6 +34,30 @@ class ServerTest {
         override fun unpublish(recipeId: String) { removed += recipeId }
         override fun font(name: String): ByteArray? = null
         override fun log(message: String) {}
+
+        var ckState = CookidooStatus(supported = true, region = "pl", regions = listOf(RegionOption("pl", "Polska")))
+        var spState = SpotifyStatus(supported = true)
+        override fun webSettings(): WebSettings = WebSettings(ckState, spState)
+        override fun cookidooLogin(req: CookidooLoginRequest): CookidooStatus {
+            ckState = ckState.copy(loggedIn = true, user = "Chef", email = req.email, region = req.region)
+            return ckState
+        }
+        override fun cookidooLogout(): CookidooStatus {
+            ckState = ckState.copy(loggedIn = false, user = "")
+            return ckState
+        }
+        override fun spotifyBeginAuth(clientId: String): SpotifyAuthStartResponse {
+            spState = spState.copy(clientId = clientId)
+            return SpotifyAuthStartResponse("https://accounts.spotify.com/authorize?client_id=$clientId", spState.redirectUri, "192.168.1.10")
+        }
+        override fun spotifyCompleteAuth(callbackInput: String): SpotifyStatus {
+            spState = spState.copy(loggedIn = true, user = "Listener")
+            return spState
+        }
+        override fun spotifyLogout(): SpotifyStatus {
+            spState = spState.copy(loggedIn = false, user = "")
+            return spState
+        }
     }
 
     private fun json(r: EditorRecipe) = EditorJson.encodeToString(EditorRecipe.serializer(), r)
@@ -137,5 +161,66 @@ class ServerTest {
         assertEquals("x", cookie("toque_code=\"x\"", "toque_code"))
         assertEquals(null, cookie("toque_codex=1; junk", "toque_code"))
         assertEquals(null, cookie(null, "toque_code"))
+    }
+
+    @Test fun settingsRoutesManageCookidooAndSpotifyAuth() {
+        val host = FakeHost()
+        val store = RecipeStore(host.dataDir).apply { load() }
+        testApplication {
+            application { editorModule(store, host) }
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/api/settings").status)
+            assertEquals(HttpStatusCode.Unauthorized, client.post("/api/settings/cookidoo/login") {
+                contentType(ContentType.Application.Json)
+                setBody(EditorJson.encodeToString(CookidooLoginRequest.serializer(), CookidooLoginRequest("a@b.c", "pw", "pl")))
+            }.status)
+
+            val badCk = client.post("/api/settings/cookidoo/login") {
+                header("X-Code", "ABCDEFGH")
+                contentType(ContentType.Application.Json)
+                setBody(EditorJson.encodeToString(CookidooLoginRequest.serializer(), CookidooLoginRequest("", "", "pl")))
+            }
+            assertEquals(HttpStatusCode.BadRequest, badCk.status)
+
+            val okCk = client.post("/api/settings/cookidoo/login") {
+                header("X-Code", "ABCDEFGH")
+                contentType(ContentType.Application.Json)
+                setBody(EditorJson.encodeToString(CookidooLoginRequest.serializer(), CookidooLoginRequest("chef@example.com", "pw", "pl")))
+            }
+            assertEquals(HttpStatusCode.OK, okCk.status)
+            val ckStatus = EditorJson.decodeFromString(CookidooStatus.serializer(), okCk.bodyAsText())
+            assertTrue(ckStatus.loggedIn)
+            assertEquals("Chef", ckStatus.user)
+
+            val ckOut = client.post("/api/settings/cookidoo/logout") { header("X-Code", "ABCDEFGH") }
+            assertEquals(HttpStatusCode.OK, ckOut.status)
+            assertTrue(!EditorJson.decodeFromString(CookidooStatus.serializer(), ckOut.bodyAsText()).loggedIn)
+
+            val badSp = client.post("/api/settings/spotify/auth") {
+                header("X-Code", "ABCDEFGH")
+                contentType(ContentType.Application.Json)
+                setBody(EditorJson.encodeToString(SpotifyAuthStartRequest.serializer(), SpotifyAuthStartRequest("  ")))
+            }
+            assertEquals(HttpStatusCode.BadRequest, badSp.status)
+
+            val startSp = client.post("/api/settings/spotify/auth") {
+                header("X-Code", "ABCDEFGH")
+                contentType(ContentType.Application.Json)
+                setBody(EditorJson.encodeToString(SpotifyAuthStartRequest.serializer(), SpotifyAuthStartRequest("my-cid")))
+            }
+            assertEquals(HttpStatusCode.OK, startSp.status)
+            assertTrue(startSp.bodyAsText().contains("my-cid"))
+
+            val doneSp = client.post("/api/settings/spotify/complete") {
+                header("X-Code", "ABCDEFGH")
+                contentType(ContentType.Application.Json)
+                setBody(EditorJson.encodeToString(SpotifyAuthCompleteRequest.serializer(), SpotifyAuthCompleteRequest("http://127.0.0.1:8888/callback?code=abc")))
+            }
+            assertEquals(HttpStatusCode.OK, doneSp.status)
+            assertTrue(EditorJson.decodeFromString(SpotifyStatus.serializer(), doneSp.bodyAsText()).loggedIn)
+
+            val spOut = client.post("/api/settings/spotify/logout") { header("X-Code", "ABCDEFGH") }
+            assertEquals(HttpStatusCode.OK, spOut.status)
+            assertTrue(!EditorJson.decodeFromString(SpotifyStatus.serializer(), spOut.bodyAsText()).loggedIn)
+        }
     }
 }

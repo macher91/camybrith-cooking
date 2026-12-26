@@ -72,6 +72,14 @@ interface EditorHost {
     fun robotStatus(): RobotStateDto? = null
     fun openRecipeOnRobot(id: String): OpenRecipeResult =
         OpenRecipeResult(false, "unsupported", "Opening recipes on screen is not supported by this host")
+
+    // --- Optional extensions used by the /api/settings routes ---
+    fun webSettings(): WebSettings = WebSettings()
+    fun cookidooLogin(req: CookidooLoginRequest): CookidooStatus = throw IllegalStateException("unsupported")
+    fun cookidooLogout(): CookidooStatus = CookidooStatus()
+    fun spotifyBeginAuth(clientId: String): SpotifyAuthStartResponse = throw IllegalStateException("unsupported")
+    fun spotifyCompleteAuth(callbackInput: String): SpotifyStatus = throw IllegalStateException("unsupported")
+    fun spotifyLogout(): SpotifyStatus = SpotifyStatus()
 }
 
 /**
@@ -470,6 +478,59 @@ internal fun Application.editorModule(store: RecipeStore, host: EditorHost) {
                 val r = call.receive<EditorRecipe>()
                 // Un brouillon sans titre se prévisualise quand même (l'importeur exige un nom).
                 call.respond(Conversion.preview(Conversion.recipe(draftEntry(r.copy(title = r.title.ifBlank { "?" })))))
+            }
+            get("settings") {
+                if (!authorized(call)) return@get call.respond(HttpStatusCode.Unauthorized)
+                call.respond(host.webSettings())
+            }
+            post("settings/cookidoo/login") {
+                if (!authorized(call)) return@post call.respond(HttpStatusCode.Unauthorized)
+                val req = call.receive<CookidooLoginRequest>()
+                if (req.email.isBlank() || req.password.isBlank()) {
+                    return@post call.respond(HttpStatusCode.BadRequest, tr("Saisissez votre e-mail et votre mot de passe"))
+                }
+                try {
+                    val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.cookidooLogin(req) }
+                    call.respond(status)
+                } catch (e: Exception) {
+                    call.respond(HttpStatusCode.BadRequest, e.message ?: tr("Erreur Cookidoo"))
+                }
+            }
+            post("settings/cookidoo/logout") {
+                if (!authorized(call)) return@post call.respond(HttpStatusCode.Unauthorized)
+                val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.cookidooLogout() }
+                call.respond(status)
+            }
+            post("settings/spotify/auth") {
+                if (!authorized(call)) return@post call.respond(HttpStatusCode.Unauthorized)
+                val req = call.receive<SpotifyAuthStartRequest>()
+                if (req.clientId.isBlank()) {
+                    return@post call.respond(HttpStatusCode.BadRequest, tr("Saisissez votre Client ID Spotify"))
+                }
+                try {
+                    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.spotifyBeginAuth(req.clientId) }
+                    call.respond(res)
+                } catch (e: Exception) {
+                    call.respond(HttpStatusCode.BadRequest, e.message ?: tr("Erreur Spotify"))
+                }
+            }
+            post("settings/spotify/complete") {
+                if (!authorized(call)) return@post call.respond(HttpStatusCode.Unauthorized)
+                val req = call.receive<SpotifyAuthCompleteRequest>()
+                if (req.callbackInput.isBlank()) {
+                    return@post call.respond(HttpStatusCode.BadRequest, tr("Code de connexion Spotify invalide"))
+                }
+                try {
+                    val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.spotifyCompleteAuth(req.callbackInput) }
+                    call.respond(status)
+                } catch (e: Exception) {
+                    call.respond(HttpStatusCode.BadRequest, e.message ?: tr("Erreur Spotify"))
+                }
+            }
+            post("settings/spotify/logout") {
+                if (!authorized(call)) return@post call.respond(HttpStatusCode.Unauthorized)
+                val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.spotifyLogout() }
+                call.respond(status)
             }
         }
     }
