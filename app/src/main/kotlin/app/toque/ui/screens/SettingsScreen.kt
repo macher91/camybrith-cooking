@@ -627,6 +627,28 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             }
         }
         renderSpotify()
+        val spLayoutBox = Ui.vertical(c)
+        spLayoutBox.addView(Ui.label(c, tr("Affichage du lecteur"), Ui.TEXT2, 12f), Ui.lp(t = 16, b = 8))
+        val spSideBox = Ui.vertical(c)
+        spSideBox.addView(Ui.label(c, tr("Position du lecteur"), Ui.TEXT2, 12f), Ui.lp(t = 14, b = 8))
+        val spSides = listOf("left" to tr("À gauche"), "right" to tr("À droite"))
+        val spSideNow = spSides.indexOfFirst { it.first == a.prefs.spotifyPlayerSide }.let { if (it < 0) 0 else it }
+        spSideBox.addView(Ui.segmented(c, spSides.map { null to it.second }, spSideNow, 44) { i ->
+            a.prefs.spotifyPlayerSide = spSides[i].first
+        }, Ui.lp(Ui.WRAP, Ui.WRAP))
+        val spLayouts = listOf(
+            "classic" to (Icon.Kind.LAYOUT_STACK to tr("Vue classique")),
+            "horizontal" to (Icon.Kind.LAYOUT_SPLIT to tr("Vue horizontale")),
+        )
+        val spLayoutNow = spLayouts.indexOfFirst { it.first == a.prefs.spotifyLayout }.let { if (it < 0) 0 else it }
+        spLayoutBox.addView(Ui.segmented(c, spLayouts.map { it.second }, spLayoutNow, 44) { i ->
+            val picked = spLayouts[i].first
+            a.prefs.spotifyLayout = picked
+            spSideBox.visibility = if (picked == "horizontal") View.VISIBLE else View.GONE
+        }, Ui.lp(Ui.WRAP, Ui.WRAP))
+        spSideBox.visibility = if (a.prefs.spotifyLayout == "horizontal") View.VISIBLE else View.GONE
+        spLayoutBox.addView(spSideBox)
+        spotify.addView(spLayoutBox)
         integrations.addView(spotify)
 
         // ---- Éditeur de recettes web

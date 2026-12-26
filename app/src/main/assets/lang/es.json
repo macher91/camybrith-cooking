@@ -956,5 +956,11 @@
   "Préparer la connexion": "Iniciar sesión",
   "Ouvrir la connexion Spotify": "Abrir inicio de sesión de Spotify",
   "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Abre el enlace de abajo en una pestaña nueva, inicia sesión en Spotify y pega aquí la URL de redirección (o cambia 127.0.0.1 por %s).",
-  "Intégrations": "Integraciones"
+  "Intégrations": "Integraciones",
+  "Vue horizontale": "Vista horizontal",
+  "Vue classique": "Vista clásica",
+  "Affichage du lecteur": "Diseño del reproductor",
+  "Position du lecteur": "Posición del reproductor",
+  "À gauche": "Izquierda",
+  "À droite": "Derecha"
 }
