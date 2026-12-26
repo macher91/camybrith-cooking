@@ -34,6 +34,7 @@ import app.toque.core.machine.Snapshot
 import app.toque.core.machine.Verdict
 import app.toque.core.recipes.Recipe
 import app.toque.core.ring.RingColour
+import app.toque.core.ring.RingTarget
 import app.toque.recipes.LidlSync
 import app.toque.recipes.SyncService
 import app.toque.update.Updater
@@ -98,6 +99,9 @@ class MainActivity : Activity() {
     private fun sleepScreen() {
         if (sleeping) return
         sleeping = true
+        main.removeCallbacks(endKnobPreview)
+        knobPreview = null
+        knobPreviewUntilMs = 0L
         app.log.write("veille", "écran éteint après ${prefs.screenSleepMin} min")
         sleepView.visibility = View.VISIBLE
         sleepView.bringToFront()
@@ -133,14 +137,54 @@ class MainActivity : Activity() {
         if (screenOff) ScreenPower.wake()
     }
 
+    private var knobPreview: RingTarget? = null
+    private var knobPreviewUntilMs = 0L
+    private val endKnobPreview = Runnable {
+        knobPreview = null
+        knobPreviewUntilMs = 0L
+        if (!sleeping) refreshKnob()
+    }
+
+    /** Aperçu temporaire d'une couleur sur l'anneau de la molette (réglages). */
+    fun previewKnob(target: RingTarget, durationMs: Long = 2_500L) {
+        if (!prefs.knobColours || sleeping) return
+        knobPreview = target
+        knobPreviewUntilMs = android.os.SystemClock.elapsedRealtime() + durationMs
+        main.removeCallbacks(endKnobPreview)
+        main.postDelayed(endKnobPreview, durationMs)
+        KnobLight.show(target)
+    }
+
+    fun clearKnobPreview() {
+        if (knobPreview == null) return
+        main.removeCallbacks(endKnobPreview)
+        knobPreview = null
+        knobPreviewUntilMs = 0L
+        if (!sleeping) refreshKnob()
+    }
+
     /**
      * Code couleur de l'anneau de la molette : rouge (problème), orange (pause), vert (à vous :
      * programme terminé, ou recette guidée affichée qui attend un geste), cyan (en cours). Coupé
      * dans les réglages : l'anneau reprend son état d'origine.
      */
     fun refreshKnob(s: Snapshot = snapshot) {
-        if (!prefs.knobColours) { KnobLight.show(null); return }
-        KnobLight.show(RingColour.targetOf(s, current?.cookWaiting == true, prefs.knobGradient()))
+        if (!prefs.knobColours) {
+            main.removeCallbacks(endKnobPreview)
+            knobPreview = null
+            knobPreviewUntilMs = 0L
+            KnobLight.show(null)
+            return
+        }
+        val preview = knobPreview
+        if (preview != null && android.os.SystemClock.elapsedRealtime() < knobPreviewUntilMs) {
+            KnobLight.show(preview)
+            return
+        }
+        knobPreview = null
+        knobPreviewUntilMs = 0L
+        val weigh = if (prefs.knobWeigh) current?.weighState else null
+        KnobLight.show(RingColour.targetOf(s, current?.cookWaiting == true, prefs.knobGradient(), weigh))
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -368,10 +412,10 @@ class MainActivity : Activity() {
             weighing -> wakeScreen("balance")
         }
         app.kneadGuard.onSnapshot(s, System.currentTimeMillis())
-        refreshKnob(s)
         topBar.update(s)
         machineBar.update(s)
         stack.lastOrNull()?.onSnapshot(s)
+        refreshKnob(s)
     }
 
     override fun onResume() {
@@ -399,6 +443,9 @@ class MainActivity : Activity() {
         unsubscribeEvents?.invoke(); unsubscribeEvents = null
         // Une recréation (thème, langue) n'est pas un vrai passage en arrière-plan : pas de réveil (issue #20).
         if (!isChangingConfigurations) wakeScreen("appli en arrière-plan")
+        main.removeCallbacks(endKnobPreview)
+        knobPreview = null
+        knobPreviewUntilMs = 0L
         KnobLight.release()
         super.onStop()
     }
@@ -508,6 +555,7 @@ class MainActivity : Activity() {
         s.onShow()
         s.onSnapshot(snapshot)
         app.cooking = stack.filterIsInstance<CookScreen>().lastOrNull()?.let { it.recipe to it.index }
+        if (!sleeping) refreshKnob()
     }
 
     fun refreshTitle() {

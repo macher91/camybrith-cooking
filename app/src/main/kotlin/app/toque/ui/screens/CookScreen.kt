@@ -41,6 +41,8 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
     override val section = Section.RECIPES
     /** Aucun programme ne tourne : la recette attend la personne (pesée, geste, étape à lancer). */
     override val cookWaiting: Boolean get() = !a.snapshot.busy
+    override val weighState: WeighState?
+        get() = if (a.snapshot.busy) null else (popup?.state ?: weigh?.state)
     override val subtitle: String
         get() = if (recipe.steps.isEmpty()) "" else tr("Étape %d sur %d", index + 1, recipe.steps.size)
     var index = startStep.coerceIn(0, maxOf(0, recipe.steps.size - 1))
@@ -178,6 +180,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         }
         highlightNext(false)
         onSnapshot(a.snapshot)
+        a.refreshKnob()
     }
 
     /** Ingrédient de la recette dont la quantité en grammes est celle d'une pesée. */
@@ -257,6 +260,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         refreshPopup()
         highlightPopupNext(session.state == WeighState.OK)
         a.showOverlay(card, 820, dismissOnScrim = false)
+        a.refreshKnob()
     }
 
     private fun refreshPopup() {
@@ -276,6 +280,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         session.apply(popupQueue[popupIndex])
         highlightPopupNext(session.state == WeighState.OK)
         refreshPopup()
+        a.refreshKnob()
     }
 
     /** Met en avant le bouton de la fenêtre de pesée quand la quantité en cours est atteinte. */
@@ -289,6 +294,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
     private fun closeWeigh() {
         popup = null
         a.closeOverlay()
+        a.refreshKnob()
     }
 
     private lateinit var startBtn: View

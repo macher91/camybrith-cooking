@@ -978,5 +978,8 @@
   "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Open the link below in a new tab, sign in to Spotify, then paste the callback URL here (or replace 127.0.0.1 with %s).",
   "Intégrations": "Integrations",
   "Vue horizontale": "Horizontal view",
-  "Vue classique": "Classic view"
+  "Vue classique": "Classic view",
+  "Indicateur de pesée sur la molette": "Weighing indicator on the knob",
+  "Lors d'une pesée avec cible : blanc en cours, orange presque bon, vert valeur atteinte, rouge trop.": "When weighing to a target: white while pouring, orange almost there, green target reached, red too much.",
+  "Touchez une couleur pour la voir en direct sur la molette.": "Tap a colour to preview it live on the knob."
 }

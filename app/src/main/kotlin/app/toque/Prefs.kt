@@ -207,6 +207,13 @@ class Prefs(context: Context) {
         end = KnobSwatch.of(knobColorEnd, KnobSwatch.GREEN),
     )
 
+    /** Indiquer l'avancement d'une pesée avec cible sur l'anneau de la molette. */
+    var knobWeigh: Boolean
+        get() = p.getBoolean("knobWeigh", false)
+        set(v) {
+            p.edit().putBoolean("knobWeigh", v).commit()
+        }
+
     /** Petit son à chaque appui sur un bouton (si les sons sont activés). */
     var keySound: Boolean
         get() = p.getBoolean("keySound", true)

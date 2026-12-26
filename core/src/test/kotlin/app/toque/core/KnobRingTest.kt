@@ -4,6 +4,7 @@ import app.toque.core.machine.JobState
 import app.toque.core.machine.LinkState
 import app.toque.core.machine.PauseReason
 import app.toque.core.machine.Snapshot
+import app.toque.core.recipes.WeighState
 import app.toque.core.ring.KnobGradient
 import app.toque.core.ring.KnobMode
 import app.toque.core.ring.KnobRing
@@ -305,5 +306,21 @@ class KnobRingTest {
         assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 1, heaterOn = true, targetTempC = 130, actualTempC = 40), gradient = powerGrad))
         assertEquals(RingTarget(KnobSwatch.GREEN.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 10, heaterOn = false, targetTempC = 0, actualTempC = 25), gradient = powerGrad))
         assertEquals(RingTarget(KnobSwatch.ORANGE.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(speedLevel = 0, heaterOn = false, targetTempC = 0, actualTempC = 25), gradient = powerGrad))
+    }
+
+    @Test fun weighStateControlsRingWhenNotBusyAndRespectsSafety() {
+        val grad = KnobGradient(KnobMode.TIME, KnobSwatch.ORANGE, KnobSwatch.GREEN)
+        // Idle weighing overrides cookWaiting green for TODO/NEAR/OVER.
+        assertEquals(RingTarget(RingColour.WHITE.rgb), RingColour.targetOf(ready, cookWaiting = true, gradient = grad, weighState = WeighState.TODO))
+        assertEquals(RingTarget(RingColour.ORANGE.rgb), RingColour.targetOf(ready, cookWaiting = true, gradient = grad, weighState = WeighState.NEAR))
+        assertEquals(RingTarget(RingColour.GREEN.rgb), RingColour.targetOf(ready, cookWaiting = false, gradient = grad, weighState = WeighState.OK))
+        assertEquals(RingTarget(RingColour.RED.rgb), RingColour.targetOf(ready, cookWaiting = true, gradient = grad, weighState = WeighState.OVER))
+
+        // Safety fault and pause still take precedence over weighState.
+        assertEquals(RingTarget(RingColour.RED.rgb), RingColour.targetOf(ready.copy(faultCode = "X"), gradient = grad, weighState = WeighState.OK))
+        assertEquals(RingTarget(RingColour.ORANGE.rgb), RingColour.targetOf(job(JobState.PAUSED, PauseReason.USER), gradient = grad, weighState = WeighState.OK))
+
+        // When busy/running, weighState is ignored and the cooking color/gradient applies.
+        assertEquals(RingTarget(KnobSwatch.ORANGE.rgb), RingColour.targetOf(job(JobState.RUNNING).copy(elapsedMs = 0, totalMs = 60_000), gradient = grad, weighState = WeighState.OK))
     }
 }

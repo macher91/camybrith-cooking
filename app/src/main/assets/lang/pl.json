@@ -978,5 +978,8 @@
   "Ouvrez le lien ci-dessous dans un nouvel onglet, connectez-vous à Spotify, puis collez l'URL de redirection (ou remplacez 127.0.0.1 par %s).": "Otwórz poniższy link w nowej karcie, zaloguj się do Spotify, a następnie wklej tu adres przekierowania (lub zamień 127.0.0.1 na %s).",
   "Intégrations": "Integracje",
   "Vue horizontale": "Układ poziomy",
-  "Vue classique": "Układ klasyczny"
+  "Vue classique": "Układ klasyczny",
+  "Indicateur de pesée sur la molette": "Wskaźnik ważenia na pokrętle",
+  "Lors d'une pesée avec cible : blanc en cours, orange presque bon, vert valeur atteinte, rouge trop.": "Podczas ważenia do celu: biały w trakcie, pomarańczowy prawie gotowe, zielony dobra wartość, czerwony za dużo.",
+  "Touchez une couleur pour la voir en direct sur la molette.": "Dotknij koloru, aby zobaczyć podgląd na żywo na pokrętle."
 }

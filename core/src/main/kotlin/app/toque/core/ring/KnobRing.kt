@@ -6,6 +6,7 @@ package app.toque.core.ring
 import app.toque.core.machine.JobState
 import app.toque.core.machine.PauseReason
 import app.toque.core.machine.Snapshot
+import app.toque.core.recipes.WeighState
 
 /**
  * Valeurs des trois LED de l'anneau de la molette : « red » (rouge), « green » (vert) et « blue »,
@@ -146,8 +147,19 @@ enum class RingColour(val rgb: Rgb?) {
             s: Snapshot,
             cookWaiting: Boolean = false,
             gradient: KnobGradient = KnobGradient(),
+            weighState: WeighState? = null,
         ): RingTarget {
             val base = of(s, cookWaiting)
+            if (base == RED || base == ORANGE) return RingTarget(base.rgb)
+            if (weighState != null && !s.busy) {
+                val w = when (weighState) {
+                    WeighState.TODO -> WHITE
+                    WeighState.NEAR -> ORANGE
+                    WeighState.OK -> GREEN
+                    WeighState.OVER -> RED
+                }
+                return RingTarget(w.rgb)
+            }
             if (base != CYAN || gradient.mode == KnobMode.FIXED) return RingTarget(base.rgb)
             val ratio = gradient.ratio(s) ?: return RingTarget(base.rgb)
             return RingTarget(gradient.interpolate(ratio))

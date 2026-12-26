@@ -27,6 +27,8 @@ import app.toque.ui.tap
 class ScaleScreen(a: MainActivity) : Screen(a) {
     override val title = tr("Balance")
     override val section = Section.SCALE
+    override val weighState: WeighState?
+        get() = if (target > 0) lastState else null
     private lateinit var value: TextView
     private lateinit var state: LinearLayout
     private lateinit var volume: TextView
@@ -86,6 +88,7 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
         buttons.addView(Ui.button(c, tr("Tare (remise à zéro)"), Ui.Style.PRIMARY, Icon.Kind.SCALE, height = 60, textSize = 19f) {
             a.machine.tare()
             lastState = null
+            a.refreshKnob()
         })
         if (a.prefs.mode == Prefs.Mode.DEMO) {
             buttons.addView(Ui.spacer(c, w = 18))
@@ -164,6 +167,7 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
         gauge.targetLabel = "$target g"
         gauge.halfLabel = "${target / 2} g"
         onSnapshot(a.snapshot)
+        a.refreshKnob()
     }
 
     override fun onSnapshot(s: Snapshot) {
@@ -196,8 +200,13 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
                 if (lastState != null && st == WeighState.OK) a.beep(true)
                 if (lastState != null && st == WeighState.OVER) a.beep(false)
                 lastState = st
+                a.refreshKnob()
             }
             return
+        }
+        if (lastState != null) {
+            lastState = null
+            a.refreshKnob()
         }
         value.setTextColor(Ui.TEXT)
         if (s.scaleStable) setState(tr("Stable"), Icon.Kind.CHECK, Ui.OK, Ui.OK_SOFT)
@@ -214,6 +223,7 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
     override fun onKnobPress(): Boolean {
         a.machine.tare()
         lastState = null
+        a.refreshKnob()
         return true
     }
 }
