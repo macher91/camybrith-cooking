@@ -1,7 +1,12 @@
 package app.toque.ui.screens
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.ColorDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -32,6 +37,7 @@ import app.toque.ui.Screen
 import app.toque.ui.Section
 import app.toque.ui.Ui
 import app.toque.ui.tap
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.ceil
@@ -65,7 +71,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                         updateVolumeEnabled(false)
                         a.toast(e.message ?: tr("Volume non réglable sur cet appareil"), Ui.WARN)
                     } else {
-                        a.toast(e.message ?: tr("Erreur Spotify"), Ui.WARN)
+                        if (isNetworkError(e)) offline = true
+                        a.toast(errorMessage(e), Ui.WARN)
                     }
                 }
             }
@@ -115,6 +122,16 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     private var searchEntries: List<MediaEntry> = emptyList()
     private var playlistsLoaded = false
     private var recentLoaded = false
+    private var playlistsLoading = false
+    private var recentLoading = false
+    private var searchNeedsRetry = false
+    private var offline = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val reconnectRunnable = Runnable {
+        if (!visible) return@Runnable
+        fetchPlayback()
+        retryUnloaded()
+    }
     private val playlistsAdapter = MediaAdapter { playlists.map { MediaEntry.Playlist(it) } }
     private val recentAdapter = MediaAdapter { recentTracks.map { MediaEntry.Track(it) } }
     private val searchAdapter = MediaAdapter { searchEntries }
@@ -322,15 +339,72 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
             rebuildLayout()
         }
         visible = true
+        registerNetworkWatch()
         handler.removeCallbacks(pollRunnable)
         handler.post(pollRunnable)
-        if (!playlistsLoaded) loadPlaylists()
+        if (!playlistsLoaded && !playlistsLoading) loadPlaylists()
     }
 
     override fun onHide() {
         visible = false
+        unregisterNetworkWatch()
+        handler.removeCallbacks(reconnectRunnable)
         handler.removeCallbacks(pollRunnable)
         handler.removeCallbacks(sendVolumeRunnable)
+    }
+
+    private fun isNetworkError(e: Throwable): Boolean {
+        var cur: Throwable? = e
+        while (cur != null) {
+            if (cur is SpotifyException) return false
+            if (cur is IOException) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun errorMessage(e: Exception): String =
+        if (isNetworkError(e)) tr("En attente du réseau…") else (e.message ?: tr("Erreur Spotify"))
+
+    private fun retryUnloaded() {
+        when (activeTab) {
+            TAB_PLAYLISTS -> if (!playlistsLoaded && !playlistsLoading) loadPlaylists()
+            TAB_RECENT -> if (!recentLoaded && !recentLoading) loadRecent()
+            TAB_SEARCH -> if (searchNeedsRetry && searchQuery.isNotBlank()) runSearch()
+        }
+    }
+
+    private fun registerNetworkWatch() {
+        if (networkCallback != null) return
+        try {
+            val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    handler.removeCallbacks(reconnectRunnable)
+                    handler.postDelayed(reconnectRunnable, 600)
+                }
+
+                override fun onLost(network: Network) {
+                    handler.post { offline = true }
+                }
+            }
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterNetworkWatch() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.unregisterNetworkCallback(cb)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onKnob(delta: Int): Boolean {
@@ -479,6 +553,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         clear.tap {
             searchInput.setText("")
             searchQuery = ""
+            searchNeedsRetry = false
             searchEntries = emptyList()
             searchAdapter.notifyDataSetChanged()
             searchStatusText = ""
@@ -520,8 +595,25 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         Thread {
             try {
                 val pb = ctrl.getPlayback()
-                view.post { renderPlayback(pb) }
-            } catch (_: Exception) {
+                view.post {
+                    val wasOffline = offline
+                    offline = false
+                    renderPlayback(pb)
+                    if (wasOffline ||
+                        (activeTab == TAB_PLAYLISTS && !playlistsLoaded && !playlistsLoading) ||
+                        (activeTab == TAB_RECENT && !recentLoaded && !recentLoading) ||
+                        (activeTab == TAB_SEARCH && searchNeedsRetry)
+                    ) {
+                        retryUnloaded()
+                    }
+                }
+            } catch (e: Exception) {
+                if (isNetworkError(e)) {
+                    view.post {
+                        offline = true
+                        if (playback == null) trackSub.text = tr("En attente du réseau…")
+                    }
+                }
             }
         }.start()
     }
@@ -530,7 +622,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         playback = pb
         if (pb == null || pb.track == null) {
             trackTitle.text = tr("Aucune lecture en cours")
-            trackSub.text = tr("Choisissez un appareil ou une playlist")
+            trackSub.text = if (offline) tr("En attente du réseau…") else tr("Choisissez un appareil ou une playlist")
             progressLine.progress = 0f
             val dur = timeDuration
             if (dur != null) {
@@ -618,7 +710,10 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 val pb = ctrl.getPlayback()
                 view.post { renderPlayback(pb) }
             } catch (e: Exception) {
-                view.post { a.toast(e.message ?: tr("Erreur Spotify"), Ui.WARN) }
+                view.post {
+                    if (isNetworkError(e)) offline = true
+                    a.toast(errorMessage(e), Ui.WARN)
+                }
             }
         }.start()
     }
@@ -651,7 +746,10 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
 
         Thread {
             val devs: List<SpotifyDevice> = try { ctrl.getDevices() } catch (e: Exception) {
-                view.post { loading.text = e.message ?: tr("Erreur Spotify") }
+                view.post {
+                    if (isNetworkError(e)) offline = true
+                    loading.text = errorMessage(e)
+                }
                 return@Thread
             }
             view.post {
@@ -682,13 +780,17 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun loadPlaylists() {
+        if (playlistsLoading) return
+        playlistsLoading = true
         playlistsStatusText = tr("Chargement des playlists…")
         playlistsStatus.text = playlistsStatusText
         Thread {
             try {
                 val res = ctrl.getPlaylists(limit = 40)
                 view.post {
+                    playlistsLoading = false
                     playlistsLoaded = true
+                    offline = false
                     playlists = res
                     playlistsAdapter.notifyDataSetChanged()
                     playlistsStatusText = if (res.isEmpty()) tr("Aucune playlist trouvée.") else tr("%d playlists", res.size)
@@ -696,7 +798,9 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 }
             } catch (e: Exception) {
                 view.post {
-                    playlistsStatusText = e.message ?: tr("Erreur Spotify")
+                    playlistsLoading = false
+                    if (isNetworkError(e)) offline = true
+                    playlistsStatusText = errorMessage(e)
                     playlistsStatus.text = playlistsStatusText
                 }
             }
@@ -704,13 +808,17 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun loadRecent() {
+        if (recentLoading) return
+        recentLoading = true
         recentStatusText = tr("Chargement des titres récents…")
         recentStatus.text = recentStatusText
         Thread {
             try {
                 val res = ctrl.getRecentlyPlayed(limit = 24)
                 view.post {
+                    recentLoading = false
                     recentLoaded = true
+                    offline = false
                     recentTracks = res
                     recentAdapter.notifyDataSetChanged()
                     recentStatusText = if (res.isEmpty()) tr("Aucun titre récent.") else tr("%d titres", res.size)
@@ -718,7 +826,9 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 }
             } catch (e: Exception) {
                 view.post {
-                    recentStatusText = e.message ?: tr("Erreur Spotify")
+                    recentLoading = false
+                    if (isNetworkError(e)) offline = true
+                    recentStatusText = errorMessage(e)
                     recentStatus.text = recentStatusText
                 }
             }
@@ -729,6 +839,7 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
         val q = searchInput.text.toString().trim()
         searchQuery = searchInput.text.toString()
         if (q.isEmpty()) return
+        searchNeedsRetry = false
         a.hideKeyboard()
         searchStatusText = tr("Recherche sur Spotify…")
         searchStatus.text = searchStatusText
@@ -739,6 +850,8 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 res.playlists.forEach { merged += MediaEntry.Playlist(it) }
                 res.tracks.forEach { merged += MediaEntry.Track(it) }
                 view.post {
+                    offline = false
+                    searchNeedsRetry = false
                     searchEntries = merged
                     searchAdapter.notifyDataSetChanged()
                     searchStatusText = if (merged.isEmpty()) tr("Aucun résultat.") else tr("%d résultats", merged.size)
@@ -746,7 +859,11 @@ class SpotifyScreen(a: MainActivity) : Screen(a) {
                 }
             } catch (e: Exception) {
                 view.post {
-                    searchStatusText = e.message ?: tr("Erreur Spotify")
+                    if (isNetworkError(e)) {
+                        offline = true
+                        searchNeedsRetry = true
+                    }
+                    searchStatusText = errorMessage(e)
                     searchStatus.text = searchStatusText
                 }
             }
