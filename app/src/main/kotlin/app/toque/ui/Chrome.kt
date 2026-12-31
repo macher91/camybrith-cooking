@@ -4,13 +4,21 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import app.toque.Prefs
 import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
@@ -137,17 +145,89 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
     }
 }
 
+/** Indicateur vectoriel de signal Wi-Fi (grille 24×24, 3 arcs + point, ou barré si déconnecté). */
+class WifiIndicator(c: Context) : View(c) {
+    /** -1 = déconnecté, 1..3 = niveau de signal Wi-Fi connecté. */
+    var level: Int = -1
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
+
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 2.0f
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val slashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.0f
+        color = Ui.WARN
+    }
+    private val arcRect = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        val s = minOf(width, height) / 24f
+        if (s <= 0f) return
+        canvas.save()
+        canvas.translate((width - 24 * s) / 2f, (height - 24 * s) / 2f)
+        canvas.scale(s, s)
+        val dim = (Ui.TEXT3 and 0x00FFFFFF) or (0x66 shl 24)
+        val cx = 12f
+        val cy = 18.5f
+        val radii = floatArrayOf(4.6f, 8.4f, 12.2f)
+        if (level >= 1) {
+            dotPaint.color = Ui.TEXT
+            canvas.drawCircle(cx, cy, 1.55f, dotPaint)
+            for (i in radii.indices) {
+                val r = radii[i]
+                arcPaint.color = if (level >= i + 1) Ui.TEXT else dim
+                arcRect.set(cx - r, cy - r, cx + r, cy + r)
+                canvas.drawArc(arcRect, 225f, 90f, false, arcPaint)
+            }
+        } else {
+            dotPaint.color = dim
+            canvas.drawCircle(cx, cy, 1.55f, dotPaint)
+            arcPaint.color = dim
+            for (r in radii) {
+                arcRect.set(cx - r, cy - r, cx + r, cy + r)
+                canvas.drawArc(arcRect, 225f, 90f, false, arcPaint)
+            }
+            canvas.drawLine(4.5f, 4.5f, 19.5f, 19.5f, slashPaint)
+        }
+        canvas.restore()
+    }
+}
+
 /** Pastilles d'état du robot et heure, en haut à droite (et dans l'en-tête de l'accueil). */
 class StatusPills(private val a: MainActivity, showClock: Boolean = true) : LinearLayout(a) {
     private val lid = Ui.chip(a, tr("Couvercle ouvert"), Icon.Kind.LID, Ui.WARN, Ui.WARN_SOFT)
     private val temp = Ui.chip(a, "", Icon.Kind.THERMO, Ui.TEXT2)
     private val link = Ui.chip(a, "", null, Ui.TEXT)
     private val dot = View(a)
+    private val wifiIcon = WifiIndicator(a)
+    private val wifiBtn = FrameLayout(a).apply {
+        background = Ui.pressable(Ui.round(0, 18f), 18f)
+        isClickable = true
+        isLongClickable = true
+        contentDescription = "Wi-Fi"
+        addView(wifiIcon, Ui.flp(Ui.u(22), Ui.u(22), Gravity.CENTER))
+    }
     private val clock = Ui.text(a, "", 21f, Ui.TEXT, Ui.REGULAR)
     private val handler = Handler(Looper.getMainLooper())
+    private val refreshWifiTask = Runnable { refreshWifi() }
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private val tick = object : Runnable {
         override fun run() {
             clock.text = MainActivity.now()
+            refreshWifi()
             handler.postDelayed(this, 10_000)
         }
     }
@@ -161,9 +241,24 @@ class StatusPills(private val a: MainActivity, showClock: Boolean = true) : Line
         addView(temp, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         link.addView(dot, 0, LayoutParams(Ui.u(9), Ui.u(9)).apply { rightMargin = Ui.u(7) })
         addView(link, Ui.lp(Ui.WRAP, Ui.WRAP))
-        if (showClock) addView(clock, Ui.lp(Ui.WRAP, Ui.WRAP, l = 14))
+        addView(wifiBtn, Ui.lp(Ui.u(36), Ui.u(36), l = 6))
+        if (showClock) addView(clock, Ui.lp(Ui.WRAP, Ui.WRAP, l = 8))
         lid.visibility = GONE
         temp.visibility = GONE
+        wifiBtn.tap {
+            refreshWifi()
+            if (wifiIcon.level >= 1) {
+                val ip = localIpv4()
+                a.toast(if (ip != null) "Wi-Fi · $ip" else "Wi-Fi", Ui.OK)
+            } else {
+                a.toast(tr("Wi-Fi déconnecté"), Ui.WARN)
+            }
+        }
+        wifiBtn.setOnLongClickListener {
+            Ui.tapSound()
+            a.openAndroidSettings(Settings.ACTION_WIFI_SETTINGS)
+            true
+        }
         // Appui long sur l'heure : commandes d'Android (Retour, Accueil, Applis récentes), utiles
         // quand la barre de navigation d'Android est retirée (module Magisk camybrith_sans_barre).
         clock.isLongClickable = true
@@ -181,13 +276,87 @@ class StatusPills(private val a: MainActivity, showClock: Boolean = true) : Line
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        try {
+            val cm = a.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null && wifiCallback == null) {
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        handler.post(refreshWifiTask)
+                    }
+
+                    override fun onLost(network: Network) {
+                        handler.post(refreshWifiTask)
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        handler.post(refreshWifiTask)
+                    }
+                }
+                val req = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build()
+                cm.registerNetworkCallback(req, cb)
+                wifiCallback = cb
+            }
+        } catch (_: Exception) {
+        }
         handler.removeCallbacks(tick)
         tick.run()
     }
 
     override fun onDetachedFromWindow() {
+        try {
+            val cm = a.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            wifiCallback?.let { cm?.unregisterNetworkCallback(it) }
+        } catch (_: Exception) {
+        }
+        wifiCallback = null
+        handler.removeCallbacks(refreshWifiTask)
         handler.removeCallbacks(tick)
         super.onDetachedFromWindow()
+    }
+
+    private fun refreshWifi() {
+        try {
+            val cm = a.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            val connected = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            if (!connected) {
+                wifiIcon.level = -1
+                return
+            }
+            val wm = a.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            val rssi = wm?.connectionInfo?.rssi ?: -127
+            wifiIcon.level = when {
+                rssi <= -127 || rssi >= 0 -> 3
+                rssi >= -62 -> 3
+                rssi >= -76 -> 2
+                else -> 1
+            }
+        } catch (_: Exception) {
+            wifiIcon.level = -1
+        }
+    }
+
+    private fun localIpv4(): String? {
+        return try {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (!addr.isLoopbackAddress && addr is Inet4Address) {
+                        return addr.hostAddress
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun update(s: Snapshot) {

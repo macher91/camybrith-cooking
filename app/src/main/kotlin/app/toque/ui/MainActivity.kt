@@ -936,7 +936,7 @@ class MainActivity : Activity() {
         showOverlay(card, 760)
     }
 
-    fun openAndroidSettings() {
+    fun openAndroidSettings(action: String = android.provider.Settings.ACTION_SETTINGS) {
         Thread {
             val ok = ReturnBubble.ensurePermission(this)
             main.post {
@@ -947,7 +947,7 @@ class MainActivity : Activity() {
                 prefs.returnBubble = true
                 ReturnBubble.start(this)
                 try {
-                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Exception) {
                     prefs.returnBubble = false
                     ReturnBubble.stop(this)
