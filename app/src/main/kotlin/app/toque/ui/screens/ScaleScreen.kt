@@ -28,7 +28,7 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
     override val title = tr("Balance")
     override val section = Section.SCALE
     override val weighState: WeighState?
-        get() = if (target > 0) lastState else null
+        get() = if (target > 0 && !scaleLocked(a.snapshot)) lastState else null
     private lateinit var value: TextView
     private lateinit var state: LinearLayout
     private lateinit var volume: TextView
@@ -36,6 +36,7 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
     private lateinit var targets: LinearLayout
     private lateinit var kinds: LinearLayout
     private lateinit var targetValue: TextView
+    private lateinit var tareButton: LinearLayout
     private var simulated = 0
     private var target = 0
     private var kind = 0
@@ -85,11 +86,10 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
         left.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(kinds) }, Ui.lp(t = 8))
 
         val buttons = Ui.horizontal(c)
-        buttons.addView(Ui.button(c, tr("Tare (remise à zéro)"), Ui.Style.PRIMARY, Icon.Kind.SCALE, height = 60, textSize = 19f) {
-            a.machine.tare()
-            lastState = null
-            a.refreshKnob()
-        })
+        tareButton = Ui.button(c, tr("Tare (remise à zéro)"), Ui.Style.PRIMARY, Icon.Kind.SCALE, height = 60, textSize = 19f) {
+            requestTare()
+        }
+        buttons.addView(tareButton)
         if (a.prefs.mode == Prefs.Mode.DEMO) {
             buttons.addView(Ui.spacer(c, w = 18))
             for (g in intArrayOf(25, 100)) {
@@ -170,8 +170,24 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
         a.refreshKnob()
     }
 
+    private fun scaleLocked(s: Snapshot): Boolean = s.running || s.turboActive
+
+    private fun requestTare() {
+        val s = a.snapshot
+        if (!s.hasSample) return
+        if (scaleLocked(s)) {
+            a.toast(tr("Impossible de tarer pendant la cuisson — mettez en pause d'abord"), Ui.WARN)
+            return
+        }
+        a.machine.tare()
+        lastState = null
+        a.refreshKnob()
+    }
+
     override fun onSnapshot(s: Snapshot) {
         if (!::value.isInitialized) return
+        val locked = scaleLocked(s)
+        tareButton.alpha = if (!s.hasSample || locked) 0.45f else 1f
         if (!s.hasSample) {
             value.text = "—"
             setState(tr("Base non connectée"), Icon.Kind.SCALE, Ui.TEXT2, Ui.SURFACE2)
@@ -184,6 +200,15 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
         volume.text = if (info != null && info.liquid && s.weightG > 0) tr("≈ %d ml", Math.round(s.weightG / info.density).toInt()) else ""
         if (s.scaleState == "overload") {
             setState(tr("Surcharge"), Icon.Kind.WARNING, Ui.DANGER, Ui.DANGER_SOFT)
+            return
+        }
+        if (locked) {
+            if (lastState != null) {
+                lastState = null
+                a.refreshKnob()
+            }
+            value.setTextColor(Ui.TEXT2)
+            setState(tr("Balance figée pendant la cuisson"), Icon.Kind.WARNING, Ui.WARN, Ui.WARN_SOFT)
             return
         }
         if (target > 0) {
@@ -221,9 +246,7 @@ class ScaleScreen(a: MainActivity) : Screen(a) {
     }
 
     override fun onKnobPress(): Boolean {
-        a.machine.tare()
-        lastState = null
-        a.refreshKnob()
+        requestTare()
         return true
     }
 }

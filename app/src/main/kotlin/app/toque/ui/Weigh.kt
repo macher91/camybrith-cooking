@@ -85,20 +85,26 @@ class WeighSession(private val a: MainActivity, target: WeighTarget) {
     fun zero() {
         val s = a.snapshot
         if (!s.hasSample) return
+        if (s.running || s.turboActive) {
+            a.toast(tr("Impossible de tarer pendant la cuisson — mettez en pause d'abord"), Ui.WARN)
+            return
+        }
         baseline = s.weightG
         lastState = null
         update(s)
     }
 
     fun update(s: Snapshot) {
+        val locked = s.running || s.turboActive
+        zeroButton.alpha = if (!s.hasSample || locked) 0.45f else 1f
         if (!s.hasSample) {
             reading.text = "—"
             setChip(tr("Balance non connectée"), Icon.Kind.SCALE, Ui.TEXT2, Ui.SURFACE2)
             return
         }
-        if (s.busy) {
+        if (locked) {
             // Sur le Smart, la base fige le poids tant que le moteur tourne : ni zéro ni mesure.
-            setChip(tr("Balance figée pendant la cuisson"), Icon.Kind.SCALE, Ui.TEXT2, Ui.SURFACE2)
+            setChip(tr("Balance figée pendant la cuisson"), Icon.Kind.WARNING, Ui.WARN, Ui.WARN_SOFT)
             return
         }
         if (baseline == null) baseline = s.weightG

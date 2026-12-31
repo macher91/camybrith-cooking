@@ -400,6 +400,7 @@ class SmartController(private val clock: Clock, var config: SmartConfig = SmartC
 
         val seq = sequence.next()
         val target = desired()
+        if (!target.isRest) tarePending = false
         val frame: ByteArray
         if (turboActive && target.operation == Operation.TURBO) {
             frame = Mcs.encodeTurbo(seq)
@@ -424,7 +425,7 @@ class SmartController(private val clock: Clock, var config: SmartConfig = SmartC
             remember(seq, Expected(Mcs.OP_CONFIG, speed, p.function, level, seconds, m.reverse && m.speed > 0).also { it.hex = Mcs.hex(frame) })
             wire = Setting(Operation.STANDARD, m.speed, level, if (m.reverse) Direction.COUNTER_CLOCKWISE else Direction.CLOCKWISE)
             wireSeconds = seconds
-        } else if (tarePending && target.isRest) {
+        } else if (tarePending && target.isRest && (latest == null || latest!!.function == Mcs.FN_STOP)) {
             tarePending = false
             frame = Mcs.encodeTare(seq)
             remember(seq, Expected(Mcs.OP_SCALE, 0, Mcs.FN_STOP, 0, 0).also { it.hex = Mcs.hex(frame) })
@@ -670,9 +671,11 @@ class SmartController(private val clock: Clock, var config: SmartConfig = SmartC
         }
     }
 
-    /** Tare de la balance, envoyée à l'arrêt uniquement. Ignorée pendant un programme. */
+    /** Tare de la balance, envoyée à l'arrêt ou en pause uniquement. Ignorée pendant la marche. */
     override fun tare() {
-        if (!busy) tarePending = true
+        if (!turboActive && (job == null || job!!.ended || job!!.state == JobState.PAUSED)) {
+            tarePending = true
+        }
     }
 
     override fun acknowledgeFault(): Verdict {

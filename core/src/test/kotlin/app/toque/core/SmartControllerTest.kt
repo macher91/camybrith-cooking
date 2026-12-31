@@ -623,6 +623,26 @@ class SmartControllerTest {
         assertEquals(1, b.tx.count { it.opcode == Mcs.OP_SCALE })
     }
 
+    @Test fun tareWorksWhilePaused() {
+        val b = SmartBench().ready()
+        assertTrue(b.c.startJob(Programs.manual(1, 0, cw, 60_000)).ok)
+        b.step(400)
+        assertTrue(b.c.pause().ok)
+        b.step(400)
+        assertEquals(JobState.PAUSED, b.snap.state)
+        b.board.contentWeightG = 450
+        b.step(400)
+        assertEquals(450, b.snap.weightG)
+        b.c.tare()
+        b.step(600)
+        assertEquals(1, b.tx.count { it.opcode == Mcs.OP_SCALE })
+        assertEquals(0, b.snap.weightG)
+        assertEquals(JobState.PAUSED, b.snap.state)
+        assertTrue(b.c.resume().ok)
+        b.step(400)
+        assertEquals(JobState.RUNNING, b.snap.state)
+    }
+
     @Test fun garbageWeightSpikeDoesNotMoveTheReportedWeight() {
         val b = SmartBench().ready()
         b.board.contentWeightG = 200
