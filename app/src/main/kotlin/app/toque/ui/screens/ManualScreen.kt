@@ -68,10 +68,9 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
     private val pushLive = Runnable { sendAdjust() }
 
     override fun build(): View {
-        val root = Ui.horizontal(c, Gravity.TOP)
+        val root = Ui.vertical(c)
         root.setPadding(Ui.u(24), Ui.u(2), Ui.u(22), Ui.u(16))
-        val left = Ui.vertical(c)
-        val cards = Ui.horizontal(c)
+        val cards = Ui.horizontal(c, Gravity.TOP)
         timeCard = ValueCard(c, tr("Durée"), Icon.Kind.CLOCK)
         tempCard = ValueCard(c, tr("Température"), Icon.Kind.THERMO)
         speedCard = ValueCard(c, tr("Vitesse"), Icon.Kind.SPEED)
@@ -80,7 +79,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
             card.onSelect = { selected = i; refresh() }
             card.onMinus = { change(i, -1) }
             card.onPlus = { change(i, 1) }
-            cards.addView(card, LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { if (i < 2) rightMargin = Ui.u(12) })
+            cards.addView(card, LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { rightMargin = Ui.u(if (i < 2) 12 else 14) })
         }
         // Durées toutes prêtes
         val presets = Ui.horizontal(c)
@@ -100,7 +99,34 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
         speedBar = SpeedBar(c)
         speedBar.onPick = { lv -> selected = 2; setSpeed(lv) }
         speedCard.extra.addView(speedBar, Ui.flp(Ui.MATCH, Ui.u(38)))
-        left.addView(cards, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+
+        val right = Ui.vertical(c, Gravity.CENTER_HORIZONTAL)
+        right.background = Ui.round(Ui.SURFACE, 24f)
+        Ui.lift(right)
+        right.setPadding(Ui.u(18), Ui.u(14), Ui.u(18), Ui.u(14))
+        right.addView(Ui.label(c, tr("Dans le bol"), Ui.TEXT2, 12.5f), Ui.lp(Ui.MATCH, Ui.WRAP))
+        ring = TempRing(c)
+        right.addView(ring, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f).apply { topMargin = Ui.u(4) })
+        fun row(label: String): TextView {
+            val r = Ui.horizontal(c)
+            r.addView(Ui.text(c, label, 15f, Ui.TEXT2), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            val v = Ui.text(c, "", 15f, Ui.TEXT, Ui.MEDIUM)
+            r.addView(v)
+            right.addView(r, Ui.lp(t = 6))
+            return v
+        }
+        weight = row(tr("Balance"))
+        lid = row(tr("Couvercle"))
+        hint = Ui.text(c, "", 13.5f, Ui.WARN).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.1f)
+            visibility = View.GONE
+        }
+        right.addView(hint, Ui.lp(Ui.MATCH, Ui.WRAP, t = 6))
+        startBtn = Ui.button(c, tr("Démarrer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 58, textSize = 20f) { start() }
+        right.addView(startBtn, Ui.lp(Ui.MATCH, Ui.WRAP, t = 10))
+        cards.addView(right, LinearLayout.LayoutParams(Ui.u(246), Ui.MATCH))
+        root.addView(cards, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
 
         val options = Ui.horizontal(c)
         dirRow = Ui.horizontal(c)
@@ -112,31 +138,7 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
             a.machine.turboDown(accessory) { v -> if (!v.ok) a.refusal(v) }
         }, onUp = { a.machine.turboUp() })
         options.addView(turbo, Ui.lp(Ui.WRAP, Ui.u(52)))
-        left.addView(options, Ui.lp(Ui.MATCH, Ui.WRAP, t = 14))
-        root.addView(left, LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { rightMargin = Ui.u(16) })
-
-        val right = Ui.vertical(c, Gravity.CENTER_HORIZONTAL)
-        right.background = Ui.round(Ui.SURFACE, 24f)
-        Ui.lift(right)
-        right.setPadding(Ui.u(18), Ui.u(14), Ui.u(18), Ui.u(16))
-        right.addView(Ui.label(c, tr("Dans le bol"), Ui.TEXT2, 12.5f), Ui.lp(Ui.MATCH, Ui.WRAP))
-        ring = TempRing(c)
-        right.addView(ring, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f).apply { topMargin = Ui.u(4) })
-        fun row(label: String): TextView {
-            val r = Ui.horizontal(c)
-            r.addView(Ui.text(c, label, 15f, Ui.TEXT2), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-            val v = Ui.text(c, "", 15f, Ui.TEXT, Ui.MEDIUM)
-            r.addView(v)
-            right.addView(r, Ui.lp(t = 8))
-            return v
-        }
-        weight = row(tr("Balance"))
-        lid = row(tr("Couvercle"))
-        hint = Ui.text(c, "", 14f, Ui.WARN).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.1f) }
-        right.addView(hint, Ui.lp(Ui.MATCH, Ui.WRAP, t = 10))
-        startBtn = Ui.button(c, tr("Démarrer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 68, textSize = 21f) { start() }
-        right.addView(startBtn, Ui.lp(Ui.MATCH, Ui.WRAP, t = 10))
-        root.addView(right, LinearLayout.LayoutParams(Ui.u(246), Ui.MATCH))
+        root.addView(options, Ui.lp(Ui.MATCH, Ui.WRAP, t = 14))
         refresh()
         return root
     }
@@ -304,8 +306,13 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
 
         val v = SafetyPolicy.checkJob(spec(), if (a.snapshot.hasSample) a.snapshot.actualTempC else null)
             .filter { it.code != SafetyPolicy.HOT_BLEND }
-        hint.text = v.firstOrNull()?.message ?: if (a.snapshot.hot && speed >= 4) tr("Contenu chaud : confirmation demandée") else ""
+        setHint(v.firstOrNull()?.message ?: if (a.snapshot.hot && speed >= 4) tr("Contenu chaud : confirmation demandée") else "")
         Ui.setButtonEnabled(startBtn, v.isEmpty())
+    }
+
+    private fun setHint(msg: String) {
+        hint.text = msg
+        hint.visibility = if (msg.isEmpty()) View.GONE else View.VISIBLE
     }
 
     override fun onSnapshot(s: Snapshot) {
@@ -381,15 +388,15 @@ class ManualScreen(a: MainActivity, preset: app.toque.core.recipes.StepMachine? 
         turbo.isEnabled = !busy || s.turboActive
         turbo.alpha = if (turbo.isEnabled) 1f else 0.35f
         if (programJob) {
-            hint.text = if (s.jobLabel.isNotEmpty()) "${s.jobLabel} · ${tr("Réglage fixe pour ce programme")}" else tr("Réglage fixe pour ce programme")
-        } else if (live) hint.text = tr("Réglages appliqués en direct")
+            setHint(if (s.jobLabel.isNotEmpty()) "${s.jobLabel} · ${tr("Réglage fixe pour ce programme")}" else tr("Réglage fixe pour ce programme"))
+        } else if (live) setHint(tr("Réglages appliqués en direct"))
         else if (!busy) refreshHintOnly()
     }
 
     private fun refreshHintOnly() {
         val v = SafetyPolicy.checkJob(spec(), if (a.snapshot.hasSample) a.snapshot.actualTempC else null)
             .filter { it.code != SafetyPolicy.HOT_BLEND }
-        hint.text = v.firstOrNull()?.message ?: if (a.snapshot.hot && speed >= 4) tr("Contenu chaud : confirmation demandée") else ""
+        setHint(v.firstOrNull()?.message ?: if (a.snapshot.hot && speed >= 4) tr("Contenu chaud : confirmation demandée") else "")
     }
 
     override fun onKnob(delta: Int): Boolean {
