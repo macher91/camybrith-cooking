@@ -39,7 +39,7 @@ import app.toque.core.recipes.WeighState
 enum class Section(val icon: Icon.Kind, private val fr: String, private val menuKey: String? = null) {
     HOME(Icon.Kind.HOME, trKey("Accueil")),
     RECIPES(Icon.Kind.BOOK, trKey("Recettes")),
-    THERMOMIX(Icon.Kind.HAT, trKey("Thermomix")),
+    THERMOMIX(Icon.Kind.HAT, trKey("Perso")),
     COOKIDOO(Icon.Kind.COOKIDOO, trKey("Cookidoo")),
     SPOTIFY(Icon.Kind.SPOTIFY, trKey("Spotify")),
     MANUAL(Icon.Kind.POT, trKey("Cuisson"), trKey("Cuisson (menu)")),
@@ -472,6 +472,10 @@ class MachineDock(private val a: MainActivity) : FrameLayout(a) {
         val left = Ui.vertical(a)
         left.addView(label)
         left.addView(state, Ui.lp(t = 3))
+        left.isClickable = true
+        left.tap { a.openActiveCook() }
+        time.isClickable = true
+        time.tap { a.openActiveCook() }
         jobRow.addView(left, LinearLayout.LayoutParams(Ui.u(190), Ui.WRAP))
         jobRow.addView(time, Ui.lp(Ui.WRAP, Ui.WRAP, l = 12))
         chips.addView(speedChip, Ui.lp(Ui.WRAP, Ui.WRAP, l = 7))

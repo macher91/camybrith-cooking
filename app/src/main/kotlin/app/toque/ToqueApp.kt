@@ -9,11 +9,15 @@ import android.content.Intent
 import android.os.Process
 import app.toque.core.i18n.I18n
 import app.toque.core.machine.TemperatureTable
+import app.toque.core.recipes.Cookidoo
+import app.toque.core.recipes.GuidedSession
+import app.toque.core.recipes.Recipe
 import app.toque.machine.MachineClient
 import app.toque.recipes.Fridge
 import app.toque.recipes.RecipeRepo
 import app.toque.recipes.WebEditor
 import app.toque.ui.MainActivity
+import app.toque.ui.Section
 import java.util.Locale
 
 class ToqueApp : Application() {
@@ -32,8 +36,67 @@ class ToqueApp : Application() {
         }
     }
 
+    /** Session de cuisine guidée en cours (survit aux changements d'onglet et reconstructions d'Activity). */
+    var guidedSession: GuidedSession? = null
+        private set
+    /** Onglet d'où provient la session guidée en cours. */
+    var guidedSection: Section = Section.RECIPES
+    /** Vrai quand la personne a volontairement quitté l'écran de recette (Retour ou clic sur l'onglet actif). */
+    var guidedMinimized: Boolean = false
     /** Recette guidée affichée et son étape (pour MQTT) ; null hors de l'écran de recette. */
-    @Volatile var cooking: Pair<app.toque.core.recipes.Recipe, Int>? = null
+    @Volatile var cooking: Pair<Recipe, Int>? = null
+
+    fun startGuided(recipe: Recipe, section: Section): GuidedSession {
+        val existing = guidedSession
+        if (existing?.recipe?.id == recipe.id) {
+            guidedSection = section
+            guidedMinimized = false
+            saveGuided()
+            return existing
+        }
+        val sameSaved = prefs.guidedRecipe == recipe.id
+        val created = GuidedSession(
+            recipe = recipe,
+            startStep = if (sameSaved) prefs.guidedStep else 0,
+            doneSteps = if (sameSaved) prefs.guidedDone else emptySet(),
+            reviewedSteps = if (sameSaved) prefs.guidedReviewed else emptySet(),
+        )
+        guidedSession = created
+        guidedSection = section
+        guidedMinimized = false
+        saveGuided()
+        return created
+    }
+
+    fun restoreGuided(id: String): GuidedSession? {
+        val existing = guidedSession
+        if (existing?.recipe?.id == id) {
+            guidedMinimized = false
+            return existing
+        }
+        val r = recipes.get(id) ?: return null
+        val sec = if (r.id.startsWith(Cookidoo.ID_PREFIX)) Section.THERMOMIX else Section.RECIPES
+        return startGuided(r, sec)
+    }
+
+    fun saveGuided() {
+        val s = guidedSession ?: return
+        prefs.guidedRecipe = s.recipe.id
+        prefs.guidedStep = s.index
+        prefs.guidedDone = s.done
+        prefs.guidedReviewed = s.reviewed
+        cooking = s.recipe to s.index
+    }
+
+    fun clearGuided() {
+        guidedSession = null
+        guidedMinimized = false
+        cooking = null
+        prefs.guidedRecipe = ""
+        prefs.guidedStep = 0
+        prefs.guidedDone = emptySet()
+        prefs.guidedReviewed = emptySet()
+    }
     /** Dernière anomalie du compilateur repérée (vide si aucune) : affichée par l'interface. */
     @Volatile var compilerProblem = ""
     val compilerWatch: CompilerWatch by lazy { CompilerWatch(log) { what -> compilerProblem = what; compilerListener?.invoke(what) } }

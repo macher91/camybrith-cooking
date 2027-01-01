@@ -32,6 +32,8 @@ import app.toque.core.machine.Programs
 import app.toque.core.machine.SafetyPolicy
 import app.toque.core.machine.Snapshot
 import app.toque.core.machine.Verdict
+import app.toque.core.recipes.Cookidoo
+import app.toque.core.recipes.GuidedSession
 import app.toque.core.recipes.Recipe
 import app.toque.core.ring.RingColour
 import app.toque.core.ring.RingTarget
@@ -414,6 +416,12 @@ class MainActivity : Activity() {
         app.kneadGuard.onSnapshot(s, System.currentTimeMillis())
         topBar.update(s)
         machineBar.update(s)
+        app.guidedSession?.let { gs ->
+            if (gs.onSnapshot(s)) {
+                app.saveGuided()
+                (current as? CookScreen)?.syncFromSession()
+            }
+        }
         stack.lastOrNull()?.onSnapshot(s)
         refreshKnob(s)
     }
@@ -478,35 +486,43 @@ class MainActivity : Activity() {
     val current: Screen? get() = stack.lastOrNull()
     val depth: Int get() = stack.size
 
-    /** Ouvre une partie de l'appli depuis la barre de navigation (la pile repart de son écran de base). */
-    fun open(section: Section) {
+    private fun createRoot(section: Section): Screen = when (section) {
+        Section.HOME -> HomeScreen(this)
+        Section.RECIPES -> RecipesScreen(this)
+        Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
+        Section.COOKIDOO -> CookidooScreen(this)
+        Section.SPOTIFY -> SpotifyScreen(this)
+        Section.MANUAL -> ManualScreen(this)
+        Section.PROGRAMS -> ProgramsScreen(this)
+        Section.SCALE -> ScaleScreen(this)
+        Section.SETTINGS -> SettingsScreen(this)
+    }
+
+    /** Ouvre une partie de l'appli depuis la barre de navigation. La session guidée vit dans [ToqueApp]. */
+    fun open(section: Section, reset: Boolean = false) {
         val target = when {
             section == Section.COOKIDOO && !prefs.cookidooLoggedIn -> Section.SETTINGS
             section == Section.SPOTIFY && !prefs.spotifyLoggedIn -> Section.SETTINGS
             else -> section
         }
         val top = stack.lastOrNull()
-        if (top != null && stack.size == 1 && top.section == target) return
+        val currentRoot = stack.firstOrNull()?.section
+        if (top != null && stack.size == 1 && currentRoot == target) return
         if (top != null && !top.canLeave()) return
+        if (currentRoot == target && top is CookScreen) app.guidedMinimized = true
         hideKeyboard()
         closeOverlay()
         top?.onHide()
         stack.clear()
-        val root = roots.getOrPut(target) {
-            when (target) {
-                Section.HOME -> HomeScreen(this)
-                Section.RECIPES -> RecipesScreen(this)
-                Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
-                Section.COOKIDOO -> CookidooScreen(this)
-                Section.SPOTIFY -> SpotifyScreen(this)
-                Section.MANUAL -> ManualScreen(this)
-                Section.PROGRAMS -> ProgramsScreen(this)
-                Section.SCALE -> ScaleScreen(this)
-                Section.SETTINGS -> SettingsScreen(this)
+        val root = roots.getOrPut(target) { createRoot(target) }
+        stack += root
+        if (!reset && currentRoot != target) {
+            val gs = app.guidedSession
+            if (gs != null && !app.guidedMinimized && app.guidedSection == target) {
+                stack += CookScreen(this, gs)
             }
         }
-        stack += root
-        show(root)
+        show(stack.last())
     }
 
     fun refreshRail() {
@@ -515,6 +531,40 @@ class MainActivity : Activity() {
 
     /** Écran de base d'une partie (créé au besoin). */
     fun root(section: Section): Screen? = roots[section]
+
+    fun openCook(recipe: Recipe) {
+        val sec = stack.firstOrNull()?.section?.takeIf {
+            it == Section.RECIPES || it == Section.THERMOMIX || it == Section.COOKIDOO
+        } ?: if (recipe.id.startsWith(Cookidoo.ID_PREFIX)) Section.THERMOMIX else Section.RECIPES
+        val session = app.startGuided(recipe, sec)
+        push(CookScreen(this, session))
+    }
+
+    fun openActiveCook(): Boolean {
+        val gs = app.guidedSession ?: return false
+        app.guidedMinimized = false
+        if (current is CookScreen && (current as CookScreen).session === gs) return true
+        open(app.guidedSection, reset = true)
+        push(CookScreen(this, gs))
+        return true
+    }
+
+    fun openGuidedRecipe(id: String): Boolean {
+        val gs = app.restoreGuided(id) ?: return false
+        open(app.guidedSection, reset = true)
+        push(CookScreen(this, gs))
+        return true
+    }
+
+    fun launchGuidedStep(session: GuidedSession) {
+        val first = session.index
+        val (job, count) = session.jobForStep(first, prefs.chainSteps) ?: return
+        app.saveGuided()
+        startJob(job, onHotConfirmed = { session.hotBlendOk = true }) { v ->
+            if (v.ok) session.markLaunched(first, count)
+            (current as? CookScreen)?.syncFromSession()
+        }
+    }
 
     fun push(s: Screen) {
         hideKeyboard()
@@ -535,6 +585,7 @@ class MainActivity : Activity() {
         if (stack.size <= 1) return
         val top = stack.last()
         if (!top.canLeave()) return
+        if (top is CookScreen) app.guidedMinimized = true
         hideKeyboard()
         top.onHide()
         stack.removeAt(stack.size - 1)
@@ -554,7 +605,7 @@ class MainActivity : Activity() {
         rail.select(stack.firstOrNull()?.section)
         s.onShow()
         s.onSnapshot(snapshot)
-        app.cooking = stack.filterIsInstance<CookScreen>().lastOrNull()?.let { it.recipe to it.index }
+        app.cooking = app.guidedSession?.let { it.recipe to it.index }
         if (!sleeping) refreshKnob()
     }
 
@@ -633,6 +684,26 @@ class MainActivity : Activity() {
         // (qui peut changer tout seul, robot au repos) ne compte pas comme une activité.
         if (e.type !in QUIET_EVENTS) wakeScreen(e.type.name)
         current?.onEvent(e)
+        if (e.type == EventType.JOB_FINISHED) {
+            val gs = app.guidedSession
+            val action = gs?.onJobFinished(prefs.chainSteps)
+            if (gs != null && action != null) {
+                app.saveGuided()
+                (current as? CookScreen)?.syncFromSession()
+                main.postDelayed({
+                    if (app.guidedSession !== gs) return@postDelayed
+                    if (gs.completeAutoAdvance(action)) {
+                        app.machine.clearFinished()
+                        app.saveGuided()
+                        (current as? CookScreen)?.syncFromSession()
+                        if (action.autoChain) launchGuidedStep(gs)
+                    } else if (gs.index == action.finishedStep) {
+                        app.machine.clearFinished()
+                        (current as? CookScreen)?.syncFromSession()
+                    }
+                }, action.delayMs)
+            }
+        }
         when (e.type) {
             EventType.JOB_STARTED -> sound(Sounds.Kind.START)
             EventType.PREHEAT_DONE -> {

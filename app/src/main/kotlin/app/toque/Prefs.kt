@@ -357,6 +357,18 @@ class Prefs(context: Context) {
             p.edit().putInt("guidedStep", v).commit()
         }
 
+    var guidedDone: Set<Int>
+        get() = p.getString("guidedDone", "")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet() ?: emptySet()
+        set(v) {
+            p.edit().putString("guidedDone", v.sorted().joinToString(",")).commit()
+        }
+
+    var guidedReviewed: Set<Int>
+        get() = p.getString("guidedReviewed", "")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet() ?: emptySet()
+        set(v) {
+            p.edit().putString("guidedReviewed", v.sorted().joinToString(",")).commit()
+        }
+
     /** Clés des programmes favoris affichés sur l'écran principal Programmes (3 au plus). */
     var favoritePrograms: List<String>
         get() {

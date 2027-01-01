@@ -47,7 +47,7 @@ class RecipesScreen(
     private val thermomix: Boolean = false,
 ) : Screen(a) {
     override val title = when {
-        thermomix -> tr("Recettes Thermomix")
+        thermomix -> tr("Mes recettes")
         favorites -> tr("Favoris")
         else -> tr("Recettes")
     }

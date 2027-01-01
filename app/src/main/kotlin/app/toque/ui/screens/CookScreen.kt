@@ -7,14 +7,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.toque.core.i18n.tr
 import app.toque.core.machine.Accessory
-import app.toque.core.machine.EventType
 import app.toque.core.machine.JobKind
-import app.toque.core.machine.JobSpec
 import app.toque.core.machine.JobState
-import app.toque.core.machine.MachineEvent
-import app.toque.core.machine.SafetyPolicy
 import app.toque.core.machine.Snapshot
 import app.toque.core.machine.TemperatureTable
+import app.toque.core.recipes.GuidedSession
 import app.toque.core.recipes.Ingredients
 import app.toque.core.recipes.Quantities
 import app.toque.core.recipes.Recipe
@@ -36,8 +33,9 @@ import app.toque.ui.WeighSession
  * eux partent ensemble, en un seul programme : la machine passe de l'un à l'autre sans arrêter
  * la lame (sauf changement de sens). La progression est mémorisée (reprise après coupure).
  */
-class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a) {
-    override val title = recipe.title
+class CookScreen(a: MainActivity, val session: GuidedSession) : Screen(a) {
+    val recipe: Recipe get() = session.recipe
+    override val title get() = recipe.title
     override val section = Section.RECIPES
     /** Aucun programme ne tourne : la recette attend la personne (pesée, geste, étape à lancer). */
     override val cookWaiting: Boolean get() = !a.snapshot.busy
@@ -45,17 +43,8 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         get() = if (a.snapshot.busy) null else (popup?.state ?: weigh?.state)
     override val subtitle: String
         get() = if (recipe.steps.isEmpty()) "" else tr("Étape %d sur %d", index + 1, recipe.steps.size)
-    var index = startStep.coerceIn(0, maxOf(0, recipe.steps.size - 1))
-        private set
-    private val reviewed = HashSet<Int>()
-    private val done = HashSet<Int>()
-    private var launchedStep = -1
-    /** Étapes couvertes par le programme lancé (plusieurs quand elles sont enchaînées). */
-    private var launchedCount = 1
-    /** Dernière phase de la série vue à l'écran (on ne suit que les changements de phase). */
-    private var seenPhase = -1
-    /** « Mixer quand même » à chaud déjà accepté pendant cette recette : pas de nouvelle question. */
-    private var hotBlendOk = false
+    val index: Int get() = session.index
+    private var renderedIndex = -1
     /** Message fixe de l'étape (vérification, refus), réaffiché hors cuisson. */
     private var panelInfo = ""
 
@@ -110,7 +99,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
 
     private fun next() {
         if (index >= recipe.steps.size - 1) {
-            a.prefs.guidedRecipe = ""
+            a.app.clearGuided()
             a.sound(app.toque.Sounds.Kind.RECIPE)
             a.toast(tr("Bon appétit !"), Ui.OK)
             a.back()
@@ -118,15 +107,18 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
     }
 
     private fun go(i: Int) {
-        if (i < 0 || i >= recipe.steps.size) return
-        index = i
-        a.prefs.guidedRecipe = recipe.id
-        a.prefs.guidedStep = index
-        a.app.cooking = recipe to index
+        if (!session.go(i)) return
+        a.app.saveGuided()
         render()
     }
 
+    fun syncFromSession() {
+        if (!::segments.isInitialized) return
+        if (renderedIndex != session.index) render() else onSnapshot(a.snapshot)
+    }
+
     private fun render() {
+        renderedIndex = index
         val n = recipe.steps.size
         segments.removeAllViews()
         for (i in 0 until n) {
@@ -366,7 +358,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
                 }
             }
             panel.addView(grid, Ui.lp(t = 8))
-            val chained = if (a.prefs.chainSteps) chainLength(index) else 0
+            val chained = if (a.prefs.chainSteps) session.chainLength(index) else 0
             if (chained > 0) {
                 val next = (index + 1..index + chained).map { recipe.steps[it].machine!!.summary }
                 val list = next.take(3).joinToString("\n") { "• $it" } +
@@ -385,9 +377,10 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         if (violations.isNotEmpty()) {
             panelInfo = tr("Réglage refusé par la sécurité : %s. Utilisez la cuisson manuelle.", violations.first().message)
         }
-        if (step.needsReview && index !in reviewed && violations.isEmpty()) {
+        if (step.needsReview && index !in session.reviewed && violations.isEmpty()) {
             val rb = Ui.button(c, tr("J'ai vérifié ce réglage"), Ui.Style.GHOST, Icon.Kind.CHECK, height = 50, textSize = 16f) {
-                reviewed += index
+                session.markReviewed()
+                a.app.saveGuided()
                 buildPanel(compact)
                 onSnapshot(a.snapshot)
             }
@@ -404,7 +397,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
             startBtn = t
             panel.addView(t, Ui.lp(Ui.MATCH, Ui.u(64)))
         } else {
-            startBtn = Ui.button(c, tr("Lancer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = if (compact) 56 else 68, textSize = 21f) { launch() }
+            startBtn = Ui.button(c, tr("Lancer"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = if (compact) 56 else 68, textSize = 21f) { a.launchGuidedStep(session) }
             panel.addView(startBtn)
         }
         if (m.program == StepProgram.MANUAL && !compact) {
@@ -415,7 +408,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
             panel.addView(adjust, Ui.lp(Ui.MATCH, Ui.WRAP))
         }
         if (!compact) addWeighLink()
-        val blocked = violations.isNotEmpty() || (step.needsReview && index !in reviewed)
+        val blocked = violations.isNotEmpty() || (step.needsReview && index !in session.reviewed)
         Ui.setButtonEnabled(startBtn, !blocked)
     }
 
@@ -471,84 +464,11 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         a.showOverlay(card, 700)
     }
 
-    private fun launch() {
-        val first = index
-        val m = recipe.steps[first].machine ?: return
-        val series = series(first)
-        val job = series ?: m.toJob(tr("Étape %d · %s", first + 1, recipe.title), hotBlendConfirmed = hotBlendOk) ?: return
-        val count = series?.phases?.size ?: 1
-        a.prefs.guidedRecipe = recipe.id
-        a.prefs.guidedStep = first
-        a.startJob(job, onHotConfirmed = { hotBlendOk = true }) { v ->
-            if (v.ok) {
-                launchedStep = first
-                launchedCount = count
-                seenPhase = 0
-            }
-        }
-    }
-
-    /**
-     * Réglages enchaînés à partir de [first], réunis en un seul programme (une phase par étape) :
-     * la machine passe directement au réglage suivant, sans arrêt ni nouvel appui. Uniquement
-     * des réglages manuels avec le même accessoire ; sinon les étapes s'enchaînent une à une.
-     */
-    private fun series(first: Int): JobSpec? {
-        if (!a.prefs.chainSteps) return null
-        val n = chainLength(first)
-        if (n == 0) return null
-        val machines = (first..first + n).map { recipe.steps[it].machine ?: return null }
-        if (machines.any { it.program != StepProgram.MANUAL || it.accessory != machines[0].accessory }) return null
-        val phases = machines.map { it.toJob("", hotBlendOk)?.phases?.singleOrNull() ?: return null }
-        val spec = JobSpec(
-            kind = JobKind.MANUAL,
-            label = tr("Étapes %d à %d · %s", first + 1, first + n + 1, recipe.title),
-            phases = phases,
-            totalMs = phases.sumOf { it.durationMs },
-            cyclic = false,
-            accessory = machines[0].accessory,
-            hotBlendConfirmed = hotBlendOk,
-        )
-        return spec.takeIf { SafetyPolicy.checkJob(it, null).isEmpty() }
-    }
-
-    /**
-     * L'étape [i] continue directement la précédente : un réglage machine seul (pas de texte
-     * à suivre, pas de pesée), après une autre étape machine. Le Turbo reste toujours à l'appui.
-     */
-    private fun continues(i: Int): Boolean {
-        val s = recipe.steps.getOrNull(i) ?: return false
-        val m = s.machine ?: return false
-        val prev = recipe.steps.getOrNull(i - 1)?.machine ?: return false
-        return m.program != StepProgram.TURBO && prev.program != StepProgram.TURBO && s.weigh == null &&
-            (s.text.isBlank() || s.text == m.summary) && m.violations().isEmpty()
-    }
-
-    /** Nombre d'étapes qui s'enchaîneront après l'étape [i]. */
-    private fun chainLength(i: Int): Int {
-        var n = 0
-        while (continues(i + n + 1)) n++
-        return n
-    }
-
     override fun onSnapshot(s: Snapshot) {
         weigh?.update(s)
         popup?.update(s)
-        val running = launchedStep >= 0 && s.jobActive
-        if (running && launchedCount > 1 && s.phaseIndex != seenPhase &&
-            s.state != JobState.FINISHED && s.state != JobState.ABORTED) {
-            // Série en cours : à chaque nouveau réglage, l'écran passe à l'étape correspondante.
-            seenPhase = s.phaseIndex
-            val current = launchedStep + s.phaseIndex.coerceIn(0, launchedCount - 1)
-            for (k in launchedStep until current) done += k
-            reviewed += current
-            if (current != index) {
-                go(current)
-                return
-            }
-        }
         val m = recipe.steps.getOrNull(index)?.machine ?: return
-        val mine = running && index >= launchedStep && index < launchedStep + launchedCount
+        val mine = session.ownsJob(s)
         val ps = panelState
         if (m.program != StepProgram.TURBO && ::startBtn.isInitialized) {
             startBtn.visibility = if (mine && s.state != JobState.FINISHED && s.state != JobState.ABORTED) View.GONE else View.VISIBLE
@@ -556,7 +476,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
             else if (reviewBtn == null && m.violations().isEmpty()) Ui.setButtonEnabled(startBtn, !s.busy)
         }
         if (!mine && ps != null) {
-            if (index in done) {
+            if (index in session.done) {
                 ps.setTextColor(Ui.OK)
                 ps.text = tr("Étape terminée")
             } else {
@@ -585,29 +505,6 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         }
     }
 
-    override fun onEvent(e: MachineEvent) {
-        if (e.type == EventType.JOB_FINISHED && launchedStep >= 0 && index >= launchedStep && index < launchedStep + launchedCount) {
-            val finished = launchedStep + launchedCount - 1
-            for (k in launchedStep..finished) done += k
-            launchedStep = -1
-            launchedCount = 1
-            if (index != finished) go(finished)
-            // Étapes non réunissables en un programme (vapeur puis réglage…) : la suivante part seule.
-            val chain = a.prefs.chainSteps && continues(finished + 1)
-            view.postDelayed({
-                if (index == finished) {
-                    a.machine.clearFinished()
-                    if (index < recipe.steps.size - 1) {
-                        // Étape enchaînée : le réglage a été vu avec la première étape de la série.
-                        if (chain) reviewed += finished + 1
-                        go(finished + 1)
-                        if (chain) launch()
-                    }
-                }
-            }, if (chain) 400L else 1_500L)
-        }
-    }
-
     override fun onHide() {
         popup = null
     }
@@ -619,7 +516,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
 
     override fun onKnobPress(): Boolean {
         val m = recipe.steps.getOrNull(index)?.machine
-        if (m == null) next() else if (m.program != StepProgram.TURBO && startBtn.isEnabled && startBtn.visibility == View.VISIBLE) launch()
+        if (m == null) next() else if (m.program != StepProgram.TURBO && startBtn.isEnabled && startBtn.visibility == View.VISIBLE) a.launchGuidedStep(session)
         return true
     }
 }
