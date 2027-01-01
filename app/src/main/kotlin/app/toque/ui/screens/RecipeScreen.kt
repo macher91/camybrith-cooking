@@ -67,7 +67,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
 
         val actions = Ui.horizontal(c)
         actions.addView(Ui.button(c, tr("Cuisiner"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 60, textSize = 20f) {
-            a.push(CookScreen(a, recipe, 0))
+            a.push(CookScreen(a, recipe, startStep()))
         }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(10) })
         favButton = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.STAR, height = 60, textSize = 22f) { toggleFavorite() }
         favButton.contentDescription = tr("Favori")
@@ -262,8 +262,11 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         }
     }
 
+    private fun startStep(): Int =
+        if (a.prefs.guidedRecipe == recipe.id) a.prefs.guidedStep.coerceIn(0, maxOf(0, recipe.steps.size - 1)) else 0
+
     override fun onKnobPress(): Boolean {
-        a.push(CookScreen(a, recipe, 0))
+        a.push(CookScreen(a, recipe, startStep()))
         return true
     }
 }

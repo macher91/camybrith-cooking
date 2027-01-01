@@ -9,6 +9,7 @@ import android.widget.TextView
 import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
 import app.toque.core.machine.Snapshot
+import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.SearchIndex
 import app.toque.ui.Icon
 import app.toque.ui.ImageLoader
@@ -135,7 +136,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun openRecipes(focus: Boolean) {
-        a.open(Section.RECIPES)
+        a.open(Section.RECIPES, reset = true)
         if (focus) (a.root(Section.RECIPES) as? RecipesScreen)?.focusSearch()
     }
 
@@ -194,14 +195,10 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     }
 
     private fun resume(id: String) {
-        val r = a.app.recipes.get(id)
-        if (r == null) {
+        if (!a.openGuidedRecipe(id)) {
             a.prefs.guidedRecipe = ""
             refresh()
-            return
         }
-        a.open(Section.RECIPES)
-        a.push(CookScreen(a, r, a.prefs.guidedStep))
     }
 
     private fun refreshClock() {
@@ -278,7 +275,8 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             card.isClickable = true
             card.tap {
                 val r = repo.get(e.id) ?: return@tap
-                a.open(Section.RECIPES)
+                val sec = if (r.id.startsWith(Cookidoo.ID_PREFIX)) Section.THERMOMIX else Section.RECIPES
+                a.open(sec, reset = true)
                 a.push(RecipeScreen(a, r))
             }
             favRow.addView(card, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { if (i > 0) leftMargin = gap })

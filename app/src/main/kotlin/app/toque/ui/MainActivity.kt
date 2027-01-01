@@ -32,6 +32,7 @@ import app.toque.core.machine.Programs
 import app.toque.core.machine.SafetyPolicy
 import app.toque.core.machine.Snapshot
 import app.toque.core.machine.Verdict
+import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.Recipe
 import app.toque.core.ring.RingColour
 import app.toque.core.ring.RingTarget
@@ -64,9 +65,12 @@ class MainActivity : Activity() {
     private lateinit var topBar: TopBar
     private lateinit var rail: NavRail
     private lateinit var machineBar: MachineDock
-    private val stack = ArrayList<Screen>()
-    /** Écrans de base, un par partie de l'appli, gardés pour retrouver leur état. */
-    private val roots = HashMap<Section, Screen>()
+    /** Piles d'écrans par partie de l'appli, conservées en passant sur un autre onglet (balance, Spotify…). */
+    private val stacks = HashMap<Section, ArrayList<Screen>>()
+    private var currentSection: Section = Section.HOME
+    private var sectionInitialized = false
+    private val stack: ArrayList<Screen>
+        get() = stacks.getOrPut(currentSection) { arrayListOf(createRoot(currentSection)) }
     private val main = Handler(Looper.getMainLooper())
 
     // ------------------------------------------------------------------ veille de l'écran
@@ -357,7 +361,7 @@ class MainActivity : Activity() {
             main.postDelayed(this, 30_000)
             if (Ui.Theme.of(prefs.theme) != Ui.Theme.AUTO) return
             if (Ui.resolve(Ui.Theme.AUTO) == Ui.theme) return
-            if (stack.size != 1 || snapshot.busy || overlay.visibility == View.VISIBLE) return
+            if (stack.size != 1 || snapshot.busy || overlay.visibility == View.VISIBLE || activeCook() != null) return
             // Écran en veille : on attend le prochain réveil, une recréation le rallumerait (issue #20).
             if (sleeping) return
             reopenSection = stack.first().section
@@ -415,6 +419,9 @@ class MainActivity : Activity() {
         topBar.update(s)
         machineBar.update(s)
         stack.lastOrNull()?.onSnapshot(s)
+        for ((sec, st) in stacks) {
+            if (sec != currentSection) (st.lastOrNull() as? CookScreen)?.onSnapshot(s)
+        }
         refreshKnob(s)
     }
 
@@ -478,35 +485,50 @@ class MainActivity : Activity() {
     val current: Screen? get() = stack.lastOrNull()
     val depth: Int get() = stack.size
 
-    /** Ouvre une partie de l'appli depuis la barre de navigation (la pile repart de son écran de base). */
-    fun open(section: Section) {
+    private fun createRoot(section: Section): Screen = when (section) {
+        Section.HOME -> HomeScreen(this)
+        Section.RECIPES -> RecipesScreen(this)
+        Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
+        Section.COOKIDOO -> CookidooScreen(this)
+        Section.SPOTIFY -> SpotifyScreen(this)
+        Section.MANUAL -> ManualScreen(this)
+        Section.PROGRAMS -> ProgramsScreen(this)
+        Section.SCALE -> ScaleScreen(this)
+        Section.SETTINGS -> SettingsScreen(this)
+    }
+
+    /** Ouvre une partie de l'appli depuis la barre de navigation (chaque partie garde sa pile d'écrans). */
+    fun open(section: Section, reset: Boolean = false) {
         val target = when {
             section == Section.COOKIDOO && !prefs.cookidooLoggedIn -> Section.SETTINGS
             section == Section.SPOTIFY && !prefs.spotifyLoggedIn -> Section.SETTINGS
             else -> section
         }
+        if (!sectionInitialized) {
+            sectionInitialized = true
+            currentSection = target
+            show(stack.last())
+            return
+        }
         val top = stack.lastOrNull()
-        if (top != null && stack.size == 1 && top.section == target) return
+        if (target == currentSection) {
+            if (stack.size <= 1) return
+            if (top != null && !top.canLeave()) return
+            hideKeyboard()
+            closeOverlay()
+            top?.onHide()
+            while (stack.size > 1) stack.removeAt(stack.size - 1)
+            show(stack.last())
+            return
+        }
         if (top != null && !top.canLeave()) return
         hideKeyboard()
         closeOverlay()
         top?.onHide()
-        stack.clear()
-        val root = roots.getOrPut(target) {
-            when (target) {
-                Section.HOME -> HomeScreen(this)
-                Section.RECIPES -> RecipesScreen(this)
-                Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
-                Section.COOKIDOO -> CookidooScreen(this)
-                Section.SPOTIFY -> SpotifyScreen(this)
-                Section.MANUAL -> ManualScreen(this)
-                Section.PROGRAMS -> ProgramsScreen(this)
-                Section.SCALE -> ScaleScreen(this)
-                Section.SETTINGS -> SettingsScreen(this)
-            }
-        }
-        stack += root
-        show(root)
+        currentSection = target
+        val next = stack
+        if (reset) while (next.size > 1) next.removeAt(next.size - 1)
+        show(next.last())
     }
 
     fun refreshRail() {
@@ -514,7 +536,38 @@ class MainActivity : Activity() {
     }
 
     /** Écran de base d'une partie (créé au besoin). */
-    fun root(section: Section): Screen? = roots[section]
+    fun root(section: Section): Screen? = stacks[section]?.firstOrNull()
+
+    fun hasScreen(s: Screen): Boolean = stacks.values.any { s in it }
+
+    private fun activeCook(): Pair<Section, CookScreen>? {
+        stack.filterIsInstance<CookScreen>().lastOrNull()?.let { return currentSection to it }
+        for ((sec, st) in stacks) {
+            if (sec == currentSection) continue
+            st.filterIsInstance<CookScreen>().lastOrNull()?.let { return sec to it }
+        }
+        return null
+    }
+
+    fun openActiveCook(): Boolean {
+        val (sec, _) = activeCook() ?: return false
+        if (sec != currentSection) open(sec)
+        return true
+    }
+
+    fun openGuidedRecipe(id: String): Boolean {
+        for ((sec, st) in stacks) {
+            if (st.any { it is CookScreen && it.recipe.id == id }) {
+                if (sec != currentSection) open(sec)
+                return true
+            }
+        }
+        val r = app.recipes.get(id) ?: return false
+        val sec = if (r.id.startsWith(Cookidoo.ID_PREFIX)) Section.THERMOMIX else Section.RECIPES
+        open(sec, reset = true)
+        push(CookScreen(this, r, prefs.guidedStep))
+        return true
+    }
 
     fun push(s: Screen) {
         hideKeyboard()
@@ -554,7 +607,7 @@ class MainActivity : Activity() {
         rail.select(stack.firstOrNull()?.section)
         s.onShow()
         s.onSnapshot(snapshot)
-        app.cooking = stack.filterIsInstance<CookScreen>().lastOrNull()?.let { it.recipe to it.index }
+        app.cooking = activeCook()?.second?.let { it.recipe to it.index }
         if (!sleeping) refreshKnob()
     }
 
@@ -633,6 +686,9 @@ class MainActivity : Activity() {
         // (qui peut changer tout seul, robot au repos) ne compte pas comme une activité.
         if (e.type !in QUIET_EVENTS) wakeScreen(e.type.name)
         current?.onEvent(e)
+        for ((sec, st) in stacks) {
+            if (sec != currentSection) (st.lastOrNull() as? CookScreen)?.onEvent(e)
+        }
         when (e.type) {
             EventType.JOB_STARTED -> sound(Sounds.Kind.START)
             EventType.PREHEAT_DONE -> {

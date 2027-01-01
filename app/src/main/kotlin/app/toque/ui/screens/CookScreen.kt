@@ -58,6 +58,7 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
     private var hotBlendOk = false
     /** Message fixe de l'étape (vérification, refus), réaffiché hors cuisson. */
     private var panelInfo = ""
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private lateinit var segments: LinearLayout
     private lateinit var text: TextView
@@ -105,6 +106,8 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
         nav.addView(nextBtn)
         root.addView(nav, Ui.lp(t = 12))
         render()
+        a.prefs.guidedRecipe = recipe.id
+        a.prefs.guidedStep = index
         return root
     }
 
@@ -532,8 +535,11 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
     }
 
     override fun onSnapshot(s: Snapshot) {
-        weigh?.update(s)
-        popup?.update(s)
+        val visible = a.current === this
+        if (visible) {
+            weigh?.update(s)
+            popup?.update(s)
+        }
         val running = launchedStep >= 0 && s.jobActive
         if (running && launchedCount > 1 && s.phaseIndex != seenPhase &&
             s.state != JobState.FINISHED && s.state != JobState.ABORTED) {
@@ -594,7 +600,8 @@ class CookScreen(a: MainActivity, val recipe: Recipe, startStep: Int) : Screen(a
             if (index != finished) go(finished)
             // Étapes non réunissables en un programme (vapeur puis réglage…) : la suivante part seule.
             val chain = a.prefs.chainSteps && continues(finished + 1)
-            view.postDelayed({
+            mainHandler.postDelayed({
+                if (!a.hasScreen(this)) return@postDelayed
                 if (index == finished) {
                     a.machine.clearFinished()
                     if (index < recipe.steps.size - 1) {
